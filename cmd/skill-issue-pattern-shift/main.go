@@ -37,8 +37,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/skill-issue/skill-issue/internal/glob"
-	"github.com/skill-issue/skill-issue/pkg/advisorsdk"
+	"github.com/Kizl/skill-issue/internal/glob"
+	"github.com/Kizl/skill-issue/pkg/advisorsdk"
 )
 
 type shift struct {

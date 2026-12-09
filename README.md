@@ -31,7 +31,7 @@ agent tries to finish ◀── blocked until required findings are fixed or ove
 ## Quick start (Claude Code / Cursor)
 
 ```bash
-go install github.com/skill-issue/skill-issue/cmd/skill-issue@latest
+go install github.com/Kizl/skill-issue/cmd/skill-issue@latest
 cd your-repo
 skill-issue init              # creates .skill-issue/rules/example.md
 skill-issue connect claude    # adds four hook entries to .claude/settings.json
@@ -248,7 +248,7 @@ jobs:
     permissions: { contents: write, pull-requests: write }
     steps:
       - uses: actions/checkout@v4
-      - run: go install github.com/skill-issue/skill-issue/cmd/skill-issue@latest
+      - run: go install github.com/Kizl/skill-issue/cmd/skill-issue@latest
       - run: skill-issue update        # within policy; review-gated changes are left for a human
       - uses: peter-evans/create-pull-request@v7
         with: { title: "Update skill-issue advisors", branch: skill-issue/update-advisors }

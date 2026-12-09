@@ -1,3 +1,3 @@
-module github.com/skill-issue/skill-issue
+module github.com/Kizl/skill-issue
 
 go 1.22

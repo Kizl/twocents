@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/skill-issue/skill-issue/internal/server"
+	"github.com/Kizl/skill-issue/internal/server"
 )
 
 // Timeouts per event; Stop may wait for in-flight reviews.

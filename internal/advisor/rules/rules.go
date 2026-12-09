@@ -22,9 +22,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/skill-issue/skill-issue/internal/core"
-	"github.com/skill-issue/skill-issue/internal/glob"
-	"github.com/skill-issue/skill-issue/internal/model"
+	"github.com/Kizl/skill-issue/internal/core"
+	"github.com/Kizl/skill-issue/internal/glob"
+	"github.com/Kizl/skill-issue/internal/model"
 )
 
 // Advisor implements core.Advisor.

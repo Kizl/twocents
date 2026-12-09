@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/skill-issue/skill-issue/internal/core"
+	"github.com/Kizl/skill-issue/internal/core"
 )
 
 type recordingModel struct {

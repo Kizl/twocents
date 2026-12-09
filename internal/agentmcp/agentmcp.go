@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/skill-issue/skill-issue/internal/hookshim"
-	"github.com/skill-issue/skill-issue/internal/server"
+	"github.com/Kizl/skill-issue/internal/hookshim"
+	"github.com/Kizl/skill-issue/internal/server"
 )
 
 const (

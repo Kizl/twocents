@@ -12,8 +12,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/skill-issue/skill-issue/internal/advisor/external"
-	"github.com/skill-issue/skill-issue/internal/core"
+	"github.com/Kizl/skill-issue/internal/advisor/external"
+	"github.com/Kizl/skill-issue/internal/core"
 )
 
 // Manager adds, installs and updates packaged advisors for a repo.

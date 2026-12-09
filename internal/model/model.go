@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/skill-issue/skill-issue/internal/core"
+	"github.com/Kizl/skill-issue/internal/core"
 )
 
 // Model completes a single prompt.

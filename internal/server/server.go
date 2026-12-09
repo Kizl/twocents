@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/skill-issue/skill-issue/internal/core"
+	"github.com/Kizl/skill-issue/internal/core"
 )
 
 // Home returns the skill-issue state directory ($SKILL_ISSUE_HOME or ~/.skill-issue).

@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/skill-issue/skill-issue/internal/core"
-	"github.com/skill-issue/skill-issue/pkg/advisorsdk"
+	"github.com/Kizl/skill-issue/internal/core"
+	"github.com/Kizl/skill-issue/pkg/advisorsdk"
 )
 
 type duplex struct {

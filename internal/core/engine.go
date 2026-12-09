@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/skill-issue/skill-issue/internal/diff"
+	"github.com/Kizl/skill-issue/internal/diff"
 )
 
 // AdvisorFactory builds advisors. Built-in advisors are created per config
