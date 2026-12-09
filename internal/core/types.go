@@ -1,0 +1,85 @@
+package core
+
+import (
+	"context"
+	"time"
+)
+
+// Event types an advisor can subscribe to.
+const (
+	EventTaskStarted = "task_started" // the user's request; only sent to advisors allowed to see it
+	EventFileChanged = "file_changed"
+	// The driving agent chose to tell advisors its intent (share_context tool).
+	EventContextShared = "context_shared"
+	// The driving agent asked advisors a question (consult tool) and waits for answers.
+	EventConsult = "consult"
+	EventTurnEnd = "turn_end" // reserved
+)
+
+// Advice kinds. Each has its own concreteness check in the engine.
+const (
+	KindViolation  = "violation"  // must quote a line the agent added
+	KindSuggestion = "suggestion" // must reference a file that exists (e.g. a canonical example)
+	KindContext    = "context"    // must reference a file that exists; lowest priority
+	KindAnswer     = "answer"     // only in reply to a consult; the agent asked, so no ref is required
+)
+
+// Enforcement levels.
+const (
+	Advisory = "advisory" // delivered once; the agent may ignore it
+	Required = "required" // re-raised at Stop until fixed or explicitly overridden
+)
+
+// Event is what the core sends to advisors. Advisors never see the harness.
+type Event struct {
+	Type     string      `json:"type"`
+	Project  string      `json:"project"` // absolute repo root
+	Session  string      `json:"session"`
+	File     string      `json:"file"` // repo-relative, slash-separated
+	Diff     string      `json:"diff"` // unified diff of this change only
+	Added    []AddedLine `json:"added"`
+	Prompt   string      `json:"prompt,omitempty"`   // task_started only
+	Context  string      `json:"context,omitempty"`  // context_shared only
+	Question string      `json:"question,omitempty"` // consult only
+}
+
+// AddedLine is a line introduced by the change, with its new-file line number.
+type AddedLine struct {
+	Line int    `json:"line"`
+	Text string `json:"text"`
+}
+
+// Finding is a concrete issue reported by an advisor.
+type Finding struct {
+	ID          string    `json:"id"`
+	Kind        string    `json:"kind"`
+	Advisor     string    `json:"advisor"`
+	Rule        string    `json:"rule"`
+	File        string    `json:"file"`
+	Line        int       `json:"line,omitempty"`
+	Evidence    string    `json:"evidence,omitempty"` // violation: an added line, quoted exactly
+	Ref         string    `json:"ref,omitempty"`      // suggestion/context: repo-relative file it points to
+	Message     string    `json:"message"`
+	Fix         string    `json:"fix"`
+	Confidence  float64   `json:"confidence"`
+	Enforcement string    `json:"enforcement"`
+	State       string    `json:"state"`
+	Created     time.Time `json:"created"`
+}
+
+// Finding states.
+const (
+	StatePending    = "pending"    // produced, not yet shown to the agent
+	StateDelivered  = "delivered"  // shown to the agent
+	StateResolved   = "resolved"   // evidence no longer in the file
+	StateOverridden = "overridden" // agent marked the line `skill-issue: allow <rule>`
+	StateStale      = "stale"      // resolved before it was ever delivered
+)
+
+// Advisor judges events and returns findings. Implementations must be safe for
+// concurrent use and should return quickly (nil) for events they don't care about.
+type Advisor interface {
+	Name() string
+	Events() []string
+	Review(ctx context.Context, ev Event) ([]Finding, error)
+}

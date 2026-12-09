@@ -1,0 +1,140 @@
+// Package connect wires skill-issue into a harness's own config. Users never edit
+// hook entries by hand.
+package connect
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+const marker = " hook claude " // identifies our entries for idempotent re-install/uninstall
+
+// Claude writes (or removes) skill-issue's hook entries in a Claude Code settings
+// file, preserving everything else. Cursor reads the same file.
+func Claude(settingsPath, exe string, remove bool) error {
+	data := map[string]any{}
+	if b, err := os.ReadFile(settingsPath); err == nil {
+		if err := json.Unmarshal(b, &data); err != nil {
+			return fmt.Errorf("%s is not valid JSON: %w", settingsPath, err)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	hooks, _ := data["hooks"].(map[string]any)
+	if hooks == nil {
+		hooks = map[string]any{}
+	}
+	for event, v := range hooks {
+		groups, _ := v.([]any)
+		var kept []any
+		for _, g := range groups {
+			gm, _ := g.(map[string]any)
+			hs, _ := gm["hooks"].([]any)
+			var keepHooks []any
+			for _, h := range hs {
+				hm, _ := h.(map[string]any)
+				if cmd, _ := hm["command"].(string); !strings.Contains(cmd, marker) {
+					keepHooks = append(keepHooks, h)
+				}
+			}
+			if len(keepHooks) > 0 {
+				gm["hooks"] = keepHooks
+				kept = append(kept, gm)
+			}
+		}
+		if len(kept) > 0 {
+			hooks[event] = kept
+		} else {
+			delete(hooks, event)
+		}
+	}
+	if !remove {
+		q := shellQuote(exe)
+		add := func(event, matcher, sub string, timeout int) {
+			g := map[string]any{"hooks": []any{map[string]any{
+				"type": "command", "command": q + marker + sub, "timeout": timeout,
+			}}}
+			if matcher != "" {
+				g["matcher"] = matcher
+			}
+			list, _ := hooks[event].([]any)
+			hooks[event] = append(list, g)
+		}
+		add("UserPromptSubmit", "", "user-prompt-submit", 10)
+		add("PostToolUse", "*", "post-tool-use", 10)
+		add("Stop", "", "stop", 120)
+	}
+	if len(hooks) > 0 {
+		data["hooks"] = hooks
+	} else {
+		delete(data, "hooks")
+	}
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {
+		return err
+	}
+	b, _ := json.MarshalIndent(data, "", "  ")
+	return os.WriteFile(settingsPath, append(b, '\n'), 0o644)
+}
+
+func shellQuote(s string) string {
+	if !strings.ContainsAny(s, " '\"\\$`!*?[](){};&|<>#~") {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// ProjectMCP adds (or removes) the skill-issue MCP server in a project's
+// .mcp.json, which Claude Code reads for project-scoped MCP servers.
+func ProjectMCP(path, exe string, remove bool) error {
+	data := map[string]any{}
+	if b, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(b, &data); err != nil {
+			return fmt.Errorf("%s is not valid JSON: %w", path, err)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	servers, _ := data["mcpServers"].(map[string]any)
+	if servers == nil {
+		servers = map[string]any{}
+	}
+	if remove {
+		delete(servers, "skill-issue")
+	} else {
+		servers["skill-issue"] = map[string]any{"command": exe, "args": []string{"mcp"}}
+	}
+	if len(servers) == 0 {
+		delete(data, "mcpServers")
+	} else {
+		data["mcpServers"] = servers
+	}
+	if len(data) == 0 {
+		if remove {
+			os.Remove(path)
+		}
+		return nil
+	}
+	b, _ := json.MarshalIndent(data, "", "  ")
+	return os.WriteFile(path, append(b, '\n'), 0o644)
+}
+
+// ClaudeUserMCP registers the MCP server for every project via the claude CLI.
+func ClaudeUserMCP(exe string, remove bool) (string, error) {
+	claude, err := exec.LookPath("claude")
+	if err != nil {
+		return "", fmt.Errorf("claude CLI not found; run: claude mcp add --scope user skill-issue -- %s mcp", shellQuote(exe))
+	}
+	exec.Command(claude, "mcp", "remove", "--scope", "user", "skill-issue").Run() // idempotent
+	if remove {
+		return "removed from user scope", nil
+	}
+	out, err := exec.Command(claude, "mcp", "add", "--scope", "user", "skill-issue", "--", exe, "mcp").CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("claude mcp add failed: %v: %s", err, out)
+	}
+	return "registered for all projects (user scope)", nil
+}

@@ -1,0 +1,216 @@
+// Package server exposes the engine over a local unix socket. Harness adapters
+// (hook shims today, the model-API proxy next) are thin clients of this server.
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/skill-issue/skill-issue/internal/core"
+)
+
+// Home returns the skill-issue state directory ($SKILL_ISSUE_HOME or ~/.skill-issue).
+func Home() string { return core.Home() }
+
+// SocketPath is where the server listens.
+func SocketPath() string { return filepath.Join(Home(), "skill-issue.sock") }
+
+// HookRequest is what a hook shim forwards.
+type HookRequest struct {
+	ProjectDir string          `json:"project_dir"`
+	Payload    json.RawMessage `json:"payload"`
+}
+
+// HookResponse is printed verbatim by the shim to the harness.
+type HookResponse struct {
+	Stdout string `json:"stdout"`
+}
+
+// Server wraps an engine with HTTP handlers.
+type Server struct {
+	Engine *core.Engine
+	Log    *log.Logger
+	last   atomic.Int64
+}
+
+// claudePayload is the subset of Claude Code's hook input we use.
+type claudePayload struct {
+	SessionID      string `json:"session_id"`
+	Cwd            string `json:"cwd"`
+	ToolName       string `json:"tool_name"`
+	StopHookActive bool   `json:"stop_hook_active"`
+	Prompt         string `json:"prompt"`
+	ToolInput      struct {
+		FilePath     string `json:"file_path"`
+		NotebookPath string `json:"notebook_path"`
+	} `json:"tool_input"`
+}
+
+var editTools = map[string]bool{"Edit": true, "Write": true, "MultiEdit": true, "NotebookEdit": true}
+
+// Handler returns the HTTP routes.
+func (s *Server) Handler() http.Handler {
+	s.touch()
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/hook/claude/{event}", s.claudeHook)
+	mux.HandleFunc("POST /v1/agent/{action}", s.agentTool)
+	mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, r *http.Request) {
+		s.touch()
+		w.Header().Set("content-type", "application/json")
+		json.NewEncoder(w).Encode(map[string]any{
+			"pid": os.Getpid(), "inflight": s.Engine.Inflight(), "projects": s.Engine.Snapshot(),
+		})
+	})
+	return mux
+}
+
+func (s *Server) touch() { s.last.Store(time.Now().UnixNano()) }
+
+func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
+	s.touch()
+	defer s.touch()
+	var req HookRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&req); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	var p claudePayload
+	_ = json.Unmarshal(req.Payload, &p)
+	dir := req.ProjectDir
+	if dir == "" {
+		dir = p.Cwd
+	}
+	root := core.ResolveRoot(dir)
+
+	var text string
+	switch r.PathValue("event") {
+	case "post-tool-use":
+		if editTools[p.ToolName] {
+			path := p.ToolInput.FilePath
+			if path == "" {
+				path = p.ToolInput.NotebookPath
+			}
+			if path != "" {
+				s.Engine.FileChanged(root, p.SessionID, path)
+			}
+		}
+		text = s.Engine.Deliver(root, p.SessionID)
+	case "stop":
+		text = s.Engine.Stop(root, p.SessionID, p.StopHookActive)
+	case "user-prompt-submit":
+		// Plain stdout from UserPromptSubmit is added to the agent's context.
+		resp := HookResponse{Stdout: s.Engine.TaskStarted(root, p.Cwd, p.SessionID, p.Prompt)}
+		w.Header().Set("content-type", "application/json")
+		json.NewEncoder(w).Encode(resp)
+		return
+	default:
+		http.Error(w, "unknown event", 404)
+		return
+	}
+	var resp HookResponse
+	if text != "" {
+		b, _ := json.Marshal(map[string]string{"decision": "block", "reason": text})
+		resp.Stdout = string(b)
+	}
+	w.Header().Set("content-type", "application/json")
+	json.NewEncoder(w).Encode(resp)
+}
+
+// AgentRequest is a call from the driving agent's MCP tools.
+type AgentRequest struct {
+	ProjectDir string `json:"project_dir"`
+	Session    string `json:"session,omitempty"` // CLAUDE_CODE_SESSION_ID when the harness provides it
+	Text       string `json:"text"`
+}
+
+// AgentResponse is returned to the driving agent as the tool result.
+type AgentResponse struct {
+	Text string `json:"text"`
+}
+
+func (s *Server) agentTool(w http.ResponseWriter, r *http.Request) {
+	s.touch()
+	defer s.touch()
+	var req AgentRequest
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil || strings.TrimSpace(req.Text) == "" {
+		http.Error(w, "text required", 400)
+		return
+	}
+	root := core.ResolveRoot(req.ProjectDir)
+	var resp AgentResponse
+	switch r.PathValue("action") {
+	case "share-context":
+		n := s.Engine.ContextShared(root, req.ProjectDir, req.Session, req.Text)
+		if n == 0 {
+			resp.Text = "No advisors in this project take shared context (none subscribe, or the user hasn't shared \"context\" with them)."
+		} else {
+			resp.Text = fmt.Sprintf("Shared with %d advisor(s). Anything they want you to know will arrive with your next tool result.", n)
+		}
+	case "consult":
+		resp.Text = s.Engine.Consult(root, req.ProjectDir, req.Session, req.Text)
+	default:
+		http.Error(w, "unknown action", 404)
+		return
+	}
+	w.Header().Set("content-type", "application/json")
+	json.NewEncoder(w).Encode(resp)
+}
+
+// ListenAndServe serves on the unix socket until idle for idleTimeout (0 = never).
+// Only one server per SKILL_ISSUE_HOME runs; a second exits with ErrRunning.
+func (s *Server) ListenAndServe(sock string, idleTimeout time.Duration) error {
+	if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(filepath.Join(filepath.Dir(sock), "server.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return ErrRunning
+	}
+	_ = os.Remove(sock) // stale socket from a crashed server; we hold the lock
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		return err
+	}
+	_ = os.Chmod(sock, 0o600) // only this user may talk to the server
+	srv := &http.Server{Handler: s.Handler()}
+	if idleTimeout > 0 {
+		go func() {
+			for range time.Tick(10 * time.Second) {
+				idle := time.Since(time.Unix(0, s.last.Load()))
+				if idle > idleTimeout && s.Engine.Inflight() == 0 {
+					s.Log.Printf("idle for %s, exiting", idle.Round(time.Second))
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					srv.Shutdown(ctx)
+					cancel()
+					return
+				}
+			}
+		}()
+	}
+	s.Log.Printf("listening on %s (pid %d)", sock, os.Getpid())
+	err = srv.Serve(ln)
+	_ = os.Remove(sock)
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+// ErrRunning means another server already owns the socket.
+var ErrRunning = fmt.Errorf("skill-issue server already running")

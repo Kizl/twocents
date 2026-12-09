@@ -1,0 +1,181 @@
+# Architecture
+
+## Principles
+
+1. **The agent never has to do anything.** Findings are pushed into its context by the
+   harness. It never needs to remember to check, because "remember to" is the bug.
+2. **Advisors never talk to the agent, and never watch it.** They receive events from
+   the core and return findings to it. The core alone decides what reaches the agent,
+   and when.
+3. **Concrete or silent.** Every finding has to quote an added line that still exists.
+   Delivery has an attention budget.
+4. **Disagree openly.** Every finding is resolved, overridden with a visible marker, or
+   still open. Silently ignoring a required finding is not an available outcome.
+5. **Fail open.** If skill-issue breaks, the agent keeps working without it.
+
+## Components
+
+```
+harness ──▶ adapter ──▶ core engine ──▶ advisors
+                          │   ▲
+                          ▼   │
+                   findings store (per project, per session)
+```
+
+| Component | Package | Responsibility |
+|---|---|---|
+| Hook shim | `internal/hookshim` | `skill-issue hook claude <event>`: forwards stdin to the server, prints the reply, auto-starts the server, always exits 0 |
+| Server | `internal/server` | unix socket (0600, one per user), one flock'd instance, idle exit, adapter routes |
+| Engine | `internal/core` | diffs against snapshots or git HEAD; event dispatch; filtering; dedupe; finding lifecycle; delivery budget; Stop logic |
+| Rules advisor | `internal/advisor/rules` | reads rule files on every event; one model call per applicable rule file, in parallel |
+| Model | `internal/model` | Anthropic Messages API (gateway-aware) or a CLI command |
+| Connect | `internal/connect` | idempotent edits to the harness's settings file |
+
+## Event flow (hook mode)
+
+1. **PostToolUse(Edit/Write)**: the engine diffs the file against its last snapshot
+   (git HEAD the first time), updates the snapshot, and sends `file_changed` to
+   subscribed advisors **in the background**. The hook returns in milliseconds.
+2. **PostToolUse(any tool)**: the engine re-checks pending findings against the current
+   file and delivers what's still open, required findings first, capped by the budget.
+   The shim prints `{"decision":"block","reason":...}`, which Claude Code shows to the agent.
+3. **Stop**: the engine waits up to `stop_wait_seconds` for reviews still running, then
+   blocks the stop if there are new findings, or required findings that are still open.
+   When the stop hook is already active, only new findings can block again, so it
+   can't loop.
+
+## Finding lifecycle
+
+```
+pending ──deliver──▶ delivered ──line gone──▶ resolved
+   │                     └──marker added──▶ overridden
+   └──line gone before delivery──▶ stale
+```
+
+A finding's ID is `hash(advisor, rule, file, evidence)`. Dedupe is per session, and
+an issue that was fixed and then reintroduced is reported again.
+
+## Advisor contract
+
+```go
+type Advisor interface {
+    Name() string
+    Events() []string                                   // subscription, e.g. file_changed
+    Review(ctx context.Context, ev Event) ([]Finding, error) // return nil fast if irrelevant
+}
+```
+
+Advisors decide **whether** to speak. The core decides **when** the agent hears it.
+
+## Advisor protocol (MCP)
+
+An external advisor is an MCP server (stdio) with one tool, `review`:
+
+- **Subscriptions:** `inputSchema.properties.event.properties.type.enum` lists the event
+  types the advisor handles. That schema is the only declaration; there's no manifest.
+- **Arguments:** `{"event": Event}`.
+- **Result:** `{"advice": [Advice]}`, as `structuredContent`, with the same JSON in a text block.
+- **Consent:** set by the user per advisor (`share: ["prompt"]`). The core enforces it
+  twice: when deciding subscriptions, and again before each call.
+- **Overrides:** the user's per-advisor `enforcement` setting wins over the advisor's own.
+- **Lifecycle:** advisor processes start when a project is first seen, restart once on
+  crash, and stop when the config changes.
+
+## The driving agent's channel
+
+`skill-issue mcp` is an MCP server that Claude Code launches. `connect` registers it in
+`.mcp.json`, or at user scope through `claude mcp add`. It exposes two tools,
+`share_context` and `consult`, which become `context_shared` and `consult` events.
+
+Answers to a consult are a separate advice kind (`answer`). They don't need a file
+reference, because the agent asked for them. A reference that can't be verified is
+dropped, but the answer is kept.
+
+MCP calls are routed by `CLAUDE_CODE_SESSION_ID`, which Claude Code sets for stdio MCP
+servers, so concurrent sessions in one checkout stay separate. Without it (older
+versions, other harnesses), they fall back to the project's most recently active session.
+
+## Roots and scope chains
+
+The project root is the git toplevel, the Perforce client root, the topmost
+`.skill-issue/` folder, or the current directory, checked in that order and cached per
+directory.
+
+Config is a **chain** of scope directories: `~/.skill-issue` → `<root>/.skill-issue` → each
+nested `.skill-issue/` on the way to a directory. Each event uses a chain:
+
+- `file_changed`: the chain for the edited file's directory
+- `task_started`, `consult`, `context_shared`: the chain for the session's directory
+
+The engine keeps one advisor set per chain:
+
+- **Built-in advisors** are created per chain.
+- **External advisors** are keyed by (scope dir, name, config) and shared across chains,
+  so 50 packages don't start 50 processes. An advisor is stopped once no chain
+  references it.
+- **Reloads:** each chain reloads when any config or lockfile in it changes.
+
+The `rules` advisor also reads `rules/` from every scope in the chain. `pattern-shift`
+reads `shifts/` from every scope on the path. Nested shifts use paths and a canonical
+file relative to their package.
+
+## Transports and scopes
+
+An advisor runs over stdio (`command` or `package`) or as an HTTP service (`url`). HTTP
+advisors are reached through MCP streamable HTTP; the client handles both JSON and SSE
+replies, the `Mcp-Session-Id` header, and headers filled from environment variables.
+`pkg/advisorsdk` (`HTTPHandler`, `ListenAndServe`) and `sdk/python` (`run(http=...)`)
+can both run advisors as services.
+
+Subscriptions are read from the `review` tool's schema, following `$ref`, `allOf`,
+`anyOf` and `const`. That is how pydantic and zod emit nested models.
+
+The config is layered: the user's `~/.skill-issue/config.json`, then the repo's. Each
+advisor remembers which scope it came from, so its lockfile is resolved in the right
+place. The engine reloads advisors when any config or lockfile changes, in either scope.
+
+## Package management
+
+Skill issue doesn't host anything. The MCP Registry is a catalog of `server.json`
+documents, and the code lives on npm, PyPI or as `.mcpb` bundles. The package manager
+(`internal/pkgmgr`) handles four things:
+
+1. **Resolve:** `GET /v0.1/servers/{name}/versions[/{version|latest}]`, then pick the
+   first installable stdio package in the order `mcpb` → `npm` → `pypi`.
+2. **Install:** into `~/.skill-issue/advisors/<server>/<version>-<type>/`. It writes
+   to a temporary directory and renames it into place, so a failed install never
+   leaves a half-written copy. Each install records its launch command in `install.json`.
+3. **Probe:** starts the advisor and runs the MCP handshake to read its declared
+   events. A server without a `review` tool is rejected.
+4. **Lock:** `.skill-issue/advisors.lock` holds the version, integrity and events.
+   `install` reproduces it without the registry. At runtime, advisors are resolved from
+   the lockfile and never installed on the fly, so a session can't stall on a download.
+
+Updates are filtered by policy, and a change is held for review if it crosses a major
+version or adds subscriptions. The engine reloads advisors whenever `config.json` or
+`advisors.lock` changes.
+
+What the integrity check covers:
+
+- `.mcpb` bundles are fully verified against the SHA-256 published in the registry.
+- For npm, the top-level package's SRI hash is locked and checked, but transitive
+  dependencies are resolved at install time.
+- PyPI packages are pinned by version only.
+
+Locking the full dependency tree for npm and PyPI is future work.
+
+## Roadmap
+
+- **v0.2 (done):** MCP advisors, `pkg/advisorsdk`, advice kinds, `task_started`
+  (UserPromptSubmit), `pattern-shift`, the A/B demo.
+- **v0.3 (in progress):** package management (registry, lockfile, mcpb/npm/pypi,
+  review-gated updates); user-level advisors; HTTP advisors; Python SDKs; the driving
+  agent's `share_context`/`consult` tools. Next: OCI images, git-based rule packs, full
+  dependency locking, pre-edit snapshots (accurate diffs without git).
+- **v0.4:** proxy mode. The same server answers `/v1/messages`. `skill-issue run -- <agent>`
+  chains to your existing gateway. Advice is appended to the latest tool result.
+  Final turns are held back while required findings are open. Bedrock SigV4 is out of scope.
+- **v0.5:** a `command_run` event (test and build failures); `turn_end`; arbitration
+  between advisors (merging duplicates, resolving contradictions); `skill-issue explain <file>`.
+- **Later:** an OpenAI-compatible proxy format (Codex, OpenCode), Windows, and a
+  conformance suite that replays sessions in both modes.

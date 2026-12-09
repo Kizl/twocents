@@ -1,0 +1,248 @@
+// Package rules is the built-in advisor: it enforces markdown rule files (and
+// existing agent skills) by reviewing each diff against them with a cheap model.
+//
+// Rule files are read from disk on every event, so edits take effect at once.
+// A rule file is markdown with optional frontmatter:
+//
+//	---
+//	name: sql-migrations
+//	paths: ["migrations/**", "**/*.sql"]   # optional; default all files
+//	enforcement: required                  # optional; default from config
+//	---
+//	1. `no-destructive-in-place`: never DROP ... in the same migration ...
+package rules
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/skill-issue/skill-issue/internal/core"
+	"github.com/skill-issue/skill-issue/internal/glob"
+	"github.com/skill-issue/skill-issue/internal/model"
+)
+
+// Advisor implements core.Advisor.
+type Advisor struct {
+	root  string
+	cfg   core.Config
+	model model.Model
+}
+
+// New creates the rules advisor for a project.
+func New(root string, cfg core.Config, m model.Model) *Advisor {
+	return &Advisor{root: root, cfg: cfg, model: m}
+}
+
+func (a *Advisor) Name() string     { return "rules" }
+func (a *Advisor) Events() []string { return []string{core.EventFileChanged} }
+
+// ruleDirs is the configured dirs plus rules/ in every scope of the chain, so a
+// package's .skill-issue/rules/ applies to edits inside that package.
+func ruleDirs(root string, cfg core.Config) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(d string) {
+		abs := d
+		if strings.HasPrefix(d, "~/") {
+			home, _ := os.UserHomeDir()
+			abs = filepath.Join(home, d[2:])
+		} else if !filepath.IsAbs(d) {
+			abs = filepath.Join(root, d)
+		}
+		if abs = filepath.Clean(abs); !seen[abs] {
+			seen[abs] = true
+			out = append(out, abs)
+		}
+	}
+	for _, d := range cfg.Rules.Dirs {
+		add(d)
+	}
+	for _, sd := range cfg.ScopeDirs {
+		add(filepath.Join(sd, "rules"))
+	}
+	return out
+}
+
+// Rule is one rule file.
+type Rule struct {
+	Name, Body, Enforcement, Path string
+	Paths                         []string
+}
+
+// Load reads every rule file from the configured directories.
+func Load(root string, dirs []string) []Rule {
+	var out []Rule
+	for _, d := range dirs {
+		if strings.HasPrefix(d, "~/") {
+			home, _ := os.UserHomeDir()
+			d = filepath.Join(home, d[2:])
+		}
+		if !filepath.IsAbs(d) {
+			d = filepath.Join(root, d)
+		}
+		files, _ := filepath.Glob(filepath.Join(d, "*.md"))
+		skills, _ := filepath.Glob(filepath.Join(d, "*", "SKILL.md"))
+		files = append(files, skills...)
+		sort.Strings(files)
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				continue
+			}
+			meta, body := frontmatter(string(b))
+			r := Rule{Name: meta["name"], Body: body, Enforcement: meta["enforcement"], Path: f}
+			if r.Name == "" {
+				if filepath.Base(f) == "SKILL.md" {
+					r.Name = filepath.Base(filepath.Dir(f))
+				} else {
+					r.Name = strings.TrimSuffix(filepath.Base(f), ".md")
+				}
+			}
+			r.Paths = listValue(meta["paths"])
+			if len(r.Paths) == 0 {
+				r.Paths = []string{"**"}
+			}
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func frontmatter(text string) (map[string]string, string) {
+	meta := map[string]string{}
+	if !strings.HasPrefix(text, "---") {
+		return meta, text
+	}
+	end := strings.Index(text[3:], "\n---")
+	if end < 0 {
+		return meta, text
+	}
+	for _, line := range strings.Split(text[3:3+end], "\n") {
+		k, v, ok := strings.Cut(line, ":")
+		if ok {
+			meta[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		}
+	}
+	return meta, strings.TrimSpace(text[3+end+4:])
+}
+
+func listValue(v string) []string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return nil
+	}
+	var out []string
+	if strings.HasPrefix(v, "[") && json.Unmarshal([]byte(v), &out) == nil {
+		return out
+	}
+	for _, p := range strings.Split(strings.Trim(v, "[]"), ",") {
+		if p = strings.Trim(strings.TrimSpace(p), `"'`); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Review checks the diff against each applicable rule file in parallel.
+func (a *Advisor) Review(ctx context.Context, ev core.Event) ([]core.Finding, error) {
+	if ev.Type != core.EventFileChanged || len(ev.Added) == 0 {
+		return nil, nil
+	}
+	var applicable []Rule
+	for _, r := range Load(a.root, ruleDirs(a.root, a.cfg)) {
+		if glob.Any(r.Paths, ev.File) {
+			applicable = append(applicable, r)
+		}
+	}
+	if n := a.cfg.Rules.MaxRulesPerEvent; n > 0 && len(applicable) > n {
+		applicable = applicable[:n]
+	}
+	var (
+		mu   sync.Mutex
+		wg   sync.WaitGroup
+		out  []core.Finding
+		errs []string
+	)
+	for _, r := range applicable {
+		wg.Add(1)
+		go func(r Rule) {
+			defer wg.Done()
+			resp, err := a.model.Complete(ctx, "rules/"+r.Name, Prompt(r, ev))
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("%s: %v", r.Name, err))
+				return
+			}
+			enf := r.Enforcement
+			if enf == "" {
+				enf = a.cfg.Rules.DefaultEnforcement
+			}
+			for _, f := range Parse(resp) {
+				f.Rule = r.Name + "/" + f.Rule
+				f.Enforcement = enf
+				out = append(out, f)
+			}
+		}(r)
+	}
+	wg.Wait()
+	if len(out) == 0 && len(errs) > 0 {
+		return nil, fmt.Errorf("%s", strings.Join(errs, "; "))
+	}
+	return out, nil
+}
+
+const promptTemplate = `You are a narrow code reviewer enforcing ONE set of project rules. You see only a diff.
+
+## Rules: %s
+%s
+
+## Diff of %s
+` + "```diff\n%s```" + `
+
+Report ONLY concrete violations of the rules above that are introduced by added (+) lines.
+Ignore style opinions, anything the rules do not cover, and anything you are unsure about.
+Ignore lines containing "skill-issue: allow". Most diffs have no violations; an empty list is the normal answer.
+
+Respond with ONLY a JSON array, no prose, no code fence. Each item:
+{"rule": "<short rule id>", "evidence": "<one added line copied EXACTLY from the diff, without the leading +>",
+ "message": "<what is wrong, one sentence>", "fix": "<concrete fix, one sentence>", "confidence": <0.0-1.0>}
+`
+
+// Prompt renders the review prompt for one rule file and event.
+func Prompt(r Rule, ev core.Event) string {
+	return fmt.Sprintf(promptTemplate, r.Name, r.Body, ev.File, ev.Diff)
+}
+
+// Parse extracts findings from a model response, tolerating prose around the array.
+func Parse(resp string) []core.Finding {
+	i, j := strings.Index(resp, "["), strings.LastIndex(resp, "]")
+	if i < 0 || j < i {
+		return nil
+	}
+	var raw []struct {
+		Rule       string  `json:"rule"`
+		Evidence   string  `json:"evidence"`
+		Message    string  `json:"message"`
+		Fix        string  `json:"fix"`
+		Confidence float64 `json:"confidence"`
+	}
+	if json.Unmarshal([]byte(resp[i:j+1]), &raw) != nil {
+		return nil
+	}
+	var out []core.Finding
+	for _, r := range raw {
+		if r.Rule == "" || strings.TrimSpace(r.Evidence) == "" {
+			continue
+		}
+		out = append(out, core.Finding{Rule: r.Rule, Evidence: r.Evidence, Message: r.Message,
+			Fix: r.Fix, Confidence: r.Confidence})
+	}
+	return out
+}

@@ -1,0 +1,54 @@
+package agentmcp
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestToolsAndFailOpen(t *testing.T) {
+	var gotAction, gotText string
+	fail := false
+	Call = func(action, dir, text string, _ time.Duration) (string, error) {
+		if fail {
+			return "", errors.New("socket gone")
+		}
+		gotAction, gotText = action, text
+		return "answered: " + text, nil
+	}
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	go Serve(inR, outW, "test")
+	sc := bufio.NewScanner(outR)
+	send := func(id int, method string, params any) map[string]any {
+		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+		inW.Write(append(b, '\n'))
+		sc.Scan()
+		var m map[string]any
+		json.Unmarshal(sc.Bytes(), &m)
+		return m["result"].(map[string]any)
+	}
+	send(1, "initialize", map[string]any{"protocolVersion": "2025-06-18"})
+	tools := send(2, "tools/list", map[string]any{})["tools"].([]any)
+	if len(tools) != 2 {
+		t.Fatalf("tools: %v", tools)
+	}
+	res := send(3, "tools/call", map[string]any{"name": "consult", "arguments": map[string]any{"question": "conventions?"}})
+	text := res["content"].([]any)[0].(map[string]any)["text"].(string)
+	if gotAction != "consult" || gotText != "conventions?" || !strings.Contains(text, "answered") {
+		t.Fatalf("consult: %s %s %q", gotAction, gotText, text)
+	}
+	send(4, "tools/call", map[string]any{"name": "share_context", "arguments": map[string]any{"summary": "plan"}})
+	if gotAction != "share-context" || gotText != "plan" {
+		t.Fatalf("share: %s %s", gotAction, gotText)
+	}
+	fail = true
+	res = send(5, "tools/call", map[string]any{"name": "consult", "arguments": map[string]any{"question": "x"}})
+	if res["isError"] != true || !strings.Contains(res["content"].([]any)[0].(map[string]any)["text"].(string), "Carry on") {
+		t.Fatalf("should fail open: %v", res)
+	}
+}
