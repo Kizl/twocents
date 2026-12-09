@@ -65,6 +65,8 @@ func Claude(settingsPath, exe string, remove bool) error {
 			hooks[event] = append(list, g)
 		}
 		add("UserPromptSubmit", "", "user-prompt-submit", 10)
+		// Only for our own MCP tools: lets their calls be routed to the right session.
+		add("PreToolUse", "mcp__skill-issue__.*", "pre-tool-use", 5)
 		add("PostToolUse", "*", "post-tool-use", 10)
 		add("Stop", "", "stop", 120)
 	}

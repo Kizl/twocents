@@ -34,7 +34,7 @@ agent tries to finish ◀── blocked until required findings are fixed or ove
 go install github.com/skill-issue/skill-issue/cmd/skill-issue@latest
 cd your-repo
 skill-issue init              # creates .skill-issue/rules/example.md
-skill-issue connect claude    # adds three hook entries to .claude/settings.json
+skill-issue connect claude    # adds four hook entries to .claude/settings.json
 ```
 
 That's it. The server starts itself on the first hook call and exits when idle.
@@ -170,9 +170,14 @@ monorepo/
   services/billing/.skill-issue/shifts/http.md   # paths and canonical are relative to services/billing
 ```
 
-**Concurrent sessions in one checkout.** The driving agent's tools use the exact session
-ID (`CLAUDE_CODE_SESSION_ID`, set by Claude Code for MCP servers). Other harnesses fall
-back to the most recently active session in the project.
+**Concurrent sessions in one checkout.** Calls to the driving agent's tools are routed to
+the exact session that made them. A PreToolUse hook on skill-issue's own tools records
+each call's tool-use ID with its session, and the MCP server passes the same ID along.
+This also covers sessions resumed with `--continue`, where Claude Code gives the MCP
+server a new `CLAUDE_CODE_SESSION_ID` that its hooks never report. Without the hook,
+skill-issue falls back to `CLAUDE_CODE_SESSION_ID`, then to the most recently active
+session in the project. Projects connected before this change should re-run
+`skill-issue connect claude` to add the hook.
 
 **Known limitation without git:** before the agent's first edit to a pre-existing file,
 skill-issue has no baseline, so that first diff treats the whole file as new. For now,

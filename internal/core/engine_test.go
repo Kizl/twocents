@@ -297,3 +297,47 @@ func TestConsultAndContextSharedRouteToActiveSession(t *testing.T) {
 		t.Fatalf("findings landed in the wrong session: %v", snap)
 	}
 }
+
+func TestAgentSessionPrefersToolUseBinding(t *testing.T) {
+	root := t.TempDir()
+	os.WriteFile(filepath.Join(root, "canonical.py"), []byte("ok\n"), 0o644)
+	e := NewEngine(BuiltinOnly(func(string, Config) []Advisor { return []Advisor{principalAdvisor{}} }), log.New(io.Discard, "", 0))
+
+	// A resumed session: hooks report "resumed", but the MCP server was started
+	// with a fresh id ("fresh-env") that no hook ever sends.
+	e.Deliver(root, "resumed")
+	e.ToolUseStarted("toolu_1", "resumed") // PreToolUse for the consult call
+	sid := e.AgentSession("toolu_1", "fresh-env")
+	if sid != "resumed" {
+		t.Fatalf("bound tool use routed to %q", sid)
+	}
+	if out := e.Consult(root, root, sid, "HTTP calls"); !strings.Contains(out, "Use Client for HTTP calls") {
+		t.Fatalf("consult answer missing: %q", out)
+	}
+	if snap := e.Snapshot()[root]; len(snap["resumed"]) == 0 || len(snap["fresh-env"]) != 0 {
+		t.Fatalf("answer filed in the wrong session: %v", snap)
+	}
+
+	// Without a binding, the MCP server's own id and then the most recent session still apply.
+	if sid := e.AgentSession("toolu_unknown", "fresh-env"); sid != "fresh-env" {
+		t.Fatalf("unbound tool use should fall back to the env id, got %q", sid)
+	}
+	if sid := e.AgentSession("", ""); sid != "" {
+		t.Fatalf("no ids should leave routing to the most recent session, got %q", sid)
+	}
+	e.ToolUseStarted("", "resumed")
+	e.ToolUseStarted("toolu_2", "")
+	if len(e.toolUses) != 1 {
+		t.Fatalf("empty ids should not be recorded: %v", e.toolUses)
+	}
+}
+
+func TestToolUseBindingsExpire(t *testing.T) {
+	e := NewEngine(BuiltinOnly(func(string, Config) []Advisor { return nil }), log.New(io.Discard, "", 0))
+	e.ToolUseStarted("toolu_old", "s1")
+	e.toolUses["toolu_old"] = toolUse{session: "s1", at: time.Now().Add(-2 * toolUseTTL)}
+	e.ToolUseStarted("toolu_new", "s2")
+	if _, ok := e.toolUses["toolu_old"]; ok || len(e.toolUses) != 1 {
+		t.Fatalf("expired binding not pruned: %v", e.toolUses)
+	}
+}

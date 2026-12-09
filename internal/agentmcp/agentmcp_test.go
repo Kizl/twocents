@@ -11,13 +11,13 @@ import (
 )
 
 func TestToolsAndFailOpen(t *testing.T) {
-	var gotAction, gotText string
+	var gotAction, gotText, gotToolUse string
 	fail := false
-	Call = func(action, dir, text string, _ time.Duration) (string, error) {
+	Call = func(action, dir, text, toolUseID string, _ time.Duration) (string, error) {
 		if fail {
 			return "", errors.New("socket gone")
 		}
-		gotAction, gotText = action, text
+		gotAction, gotText, gotToolUse = action, text, toolUseID
 		return "answered: " + text, nil
 	}
 	inR, inW := io.Pipe()
@@ -37,14 +37,15 @@ func TestToolsAndFailOpen(t *testing.T) {
 	if len(tools) != 2 {
 		t.Fatalf("tools: %v", tools)
 	}
-	res := send(3, "tools/call", map[string]any{"name": "consult", "arguments": map[string]any{"question": "conventions?"}})
+	res := send(3, "tools/call", map[string]any{"name": "consult", "arguments": map[string]any{"question": "conventions?"},
+		"_meta": map[string]any{"claudecode/toolUseId": "toolu_abc", "progressToken": 2}})
 	text := res["content"].([]any)[0].(map[string]any)["text"].(string)
-	if gotAction != "consult" || gotText != "conventions?" || !strings.Contains(text, "answered") {
-		t.Fatalf("consult: %s %s %q", gotAction, gotText, text)
+	if gotAction != "consult" || gotText != "conventions?" || gotToolUse != "toolu_abc" || !strings.Contains(text, "answered") {
+		t.Fatalf("consult: %s %s %s %q", gotAction, gotText, gotToolUse, text)
 	}
 	send(4, "tools/call", map[string]any{"name": "share_context", "arguments": map[string]any{"summary": "plan"}})
-	if gotAction != "share-context" || gotText != "plan" {
-		t.Fatalf("share: %s %s", gotAction, gotText)
+	if gotAction != "share-context" || gotText != "plan" || gotToolUse != "" {
+		t.Fatalf("share: %s %s %q", gotAction, gotText, gotToolUse)
 	}
 	fail = true
 	res = send(5, "tools/call", map[string]any{"name": "consult", "arguments": map[string]any{"question": "x"}})

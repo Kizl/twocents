@@ -1,0 +1,74 @@
+package server
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/skill-issue/skill-issue/internal/core"
+)
+
+type answerAdvisor struct{}
+
+func (answerAdvisor) Name() string     { return "team" }
+func (answerAdvisor) Events() []string { return []string{core.EventConsult} }
+func (answerAdvisor) Review(_ context.Context, ev core.Event) ([]core.Finding, error) {
+	return []core.Finding{{Kind: core.KindAnswer, Rule: "conventions", Message: "answer to " + ev.Question,
+		Ref: "canonical.py", Confidence: 0.9}}, nil
+}
+
+// A session resumed with --continue: Claude Code's hooks report the original
+// session id, but the MCP server was started with a fresh one. The PreToolUse
+// hook's tool_use_id ties the MCP call back to the real session.
+func TestConsultRoutedByToolUseID(t *testing.T) {
+	root := t.TempDir()
+	os.WriteFile(filepath.Join(root, "canonical.py"), []byte("ok\n"), 0o644)
+	e := core.NewEngine(core.BuiltinOnly(func(string, core.Config) []core.Advisor { return []core.Advisor{answerAdvisor{}} }),
+		log.New(io.Discard, "", 0))
+	srv := httptest.NewServer((&Server{Engine: e, Log: log.New(io.Discard, "", 0)}).Handler())
+	defer srv.Close()
+
+	post := func(path string, body any) string {
+		t.Helper()
+		b, _ := json.Marshal(body)
+		resp, err := http.Post(srv.URL+path, "application/json", bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		out, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s: %d %s", path, resp.StatusCode, out)
+		}
+		return string(out)
+	}
+	hook := func(event string, payload map[string]any) string {
+		raw, _ := json.Marshal(payload)
+		return post("/v1/hook/claude/"+event, HookRequest{ProjectDir: root, Payload: raw})
+	}
+
+	hook("user-prompt-submit", map[string]any{"session_id": "resumed", "cwd": root, "prompt": "hi"})
+	if out := hook("pre-tool-use", map[string]any{"session_id": "resumed", "cwd": root,
+		"tool_name": "mcp__skill-issue__consult", "tool_use_id": "toolu_1"}); strings.Contains(out, "block") {
+		t.Fatalf("pre-tool-use must never block: %s", out)
+	}
+	out := post("/v1/agent/consult", AgentRequest{ProjectDir: root, Session: "fresh-env", ToolUseID: "toolu_1", Text: "q1"})
+	if !strings.Contains(out, "answer to q1") {
+		t.Fatalf("consult answer missing: %s", out)
+	}
+	// No binding for this tool use: falls back to the MCP server's own id.
+	post("/v1/agent/consult", AgentRequest{ProjectDir: root, Session: "other", ToolUseID: "toolu_2", Text: "q2"})
+
+	snap := e.Snapshot()[core.ResolveRoot(root)]
+	if len(snap["resumed"]) != 1 || len(snap["fresh-env"]) != 0 || len(snap["other"]) != 1 {
+		t.Fatalf("findings in the wrong sessions: %v", snap)
+	}
+}

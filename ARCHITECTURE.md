@@ -39,7 +39,9 @@ harness ──▶ adapter ──▶ core engine ──▶ advisors
 2. **PostToolUse(any tool)**: the engine re-checks pending findings against the current
    file and delivers what's still open, required findings first, capped by the budget.
    The shim prints `{"decision":"block","reason":...}`, which Claude Code shows to the agent.
-3. **Stop**: the engine waits up to `stop_wait_seconds` for reviews still running, then
+3. **PreToolUse(skill-issue's MCP tools only)**: the engine records which session the
+   tool-use ID belongs to, so the MCP call that follows is routed to it. Never blocks.
+4. **Stop**: the engine waits up to `stop_wait_seconds` for reviews still running, then
    blocks the stop if there are new findings, or required findings that are still open.
    When the stop hook is already active, only new findings can block again, so it
    can't loop.
@@ -91,9 +93,17 @@ Answers to a consult are a separate advice kind (`answer`). They don't need a fi
 reference, because the agent asked for them. A reference that can't be verified is
 dropped, but the answer is kept.
 
-MCP calls are routed by `CLAUDE_CODE_SESSION_ID`, which Claude Code sets for stdio MCP
-servers, so concurrent sessions in one checkout stay separate. Without it (older
-versions, other harnesses), they fall back to the project's most recently active session.
+MCP calls are routed by tool-use ID, so concurrent sessions in one checkout stay
+separate. Claude Code sends no session ID with MCP requests, but each `tools/call`
+carries `_meta["claudecode/toolUseId"]`. The PreToolUse hook (matcher
+`mcp__skill-issue__.*`) receives the same `tool_use_id` together with the real
+`session_id`, and runs before the call is made. The engine keeps that binding for ten
+minutes, and the MCP server forwards the ID with each call.
+
+`CLAUDE_CODE_SESSION_ID`, which Claude Code sets for stdio MCP servers, is only a
+fallback: in a session resumed with `--continue`, the MCP server gets a new ID that the
+hooks never send. Without either (older versions, other harnesses), calls go to the
+project's most recently active session.
 
 ## Roots and scope chains
 

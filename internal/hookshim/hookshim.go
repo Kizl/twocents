@@ -21,7 +21,7 @@ import (
 )
 
 // Timeouts per event; Stop may wait for in-flight reviews.
-var timeouts = map[string]time.Duration{"post-tool-use": 8 * time.Second, "user-prompt-submit": 8 * time.Second, "stop": 115 * time.Second}
+var timeouts = map[string]time.Duration{"pre-tool-use": 3 * time.Second, "post-tool-use": 8 * time.Second, "user-prompt-submit": 8 * time.Second, "stop": 115 * time.Second}
 
 // Run handles `skill-issue hook <dialect> <event>`. Errors go to stderr; the exit
 // code is always 0 so the harness never treats skill-issue as a failed hook.

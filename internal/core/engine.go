@@ -45,7 +45,22 @@ type Engine struct {
 
 	mu       sync.Mutex
 	projects map[string]*project
+	// toolUses maps a harness tool-use id to the session that made the call.
+	// The PreToolUse hook records it just before the harness calls one of the
+	// driving agent's MCP tools, and the MCP server forwards the same id, so a
+	// call reaches the right session even when the MCP process was given a
+	// different session id (Claude Code does this under --continue).
+	toolUses map[string]toolUse
 }
+
+type toolUse struct {
+	session string
+	at      time.Time
+}
+
+// toolUseTTL bounds how long a tool-use binding is kept. The MCP call follows
+// its PreToolUse hook within milliseconds; this only stops the map growing.
+const toolUseTTL = 10 * time.Minute
 
 type project struct {
 	root      string
@@ -80,7 +95,7 @@ func NewEngine(factory AdvisorFactory, logger *log.Logger) *Engine {
 	if logger == nil {
 		logger = log.New(os.Stderr, "skill-issue ", log.LstdFlags)
 	}
-	return &Engine{factory: factory, logger: logger, projects: map[string]*project{}}
+	return &Engine{factory: factory, logger: logger, projects: map[string]*project{}, toolUses: map[string]toolUse{}}
 }
 
 func (e *Engine) project(root string) *project {
@@ -301,6 +316,35 @@ func (e *Engine) Consult(root, cwd, sessionID, question string) string {
 		return fmt.Sprintf("[skill-issue] %d advisor(s) considered your question and had nothing concrete to add.", n)
 	}
 	return out
+}
+
+// ToolUseStarted records that toolUseID belongs to sessionID. Called from the
+// PreToolUse hook, before the harness invokes the tool.
+func (e *Engine) ToolUseStarted(toolUseID, sessionID string) {
+	if toolUseID == "" || sessionID == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	now := time.Now()
+	for id, tu := range e.toolUses {
+		if now.Sub(tu.at) > toolUseTTL {
+			delete(e.toolUses, id)
+		}
+	}
+	e.toolUses[toolUseID] = toolUse{session: sessionID, at: now}
+}
+
+// AgentSession picks the session for a call from the driving agent's MCP tools:
+// the session its PreToolUse hook recorded for toolUseID, else the session id
+// the MCP server was started with, else "" (the project's most recent session).
+func (e *Engine) AgentSession(toolUseID, sessionID string) string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if tu, ok := e.toolUses[toolUseID]; ok && toolUseID != "" {
+		return tu.session
+	}
+	return sessionID
 }
 
 func (e *Engine) resolveSession(p *project, id string) string {

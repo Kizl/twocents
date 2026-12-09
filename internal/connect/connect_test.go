@@ -22,8 +22,11 @@ func TestClaudeIdempotentAndPreserving(t *testing.T) {
 	b, _ := os.ReadFile(p)
 	s := string(b)
 	if strings.Count(s, "hook claude post-tool-use") != 1 || strings.Count(s, "hook claude stop") != 1 ||
-		strings.Count(s, "hook claude user-prompt-submit") != 1 {
+		strings.Count(s, "hook claude user-prompt-submit") != 1 || strings.Count(s, "hook claude pre-tool-use") != 1 {
 		t.Fatalf("not idempotent:\n%s", s)
+	}
+	if !strings.Contains(s, `"matcher": "mcp__skill-issue__.*"`) {
+		t.Fatalf("pre-tool-use should only match skill-issue's MCP tools:\n%s", s)
 	}
 	if !strings.Contains(s, "prettier") || !strings.Contains(s, `"model": "opus"`) {
 		t.Fatalf("clobbered existing settings:\n%s", s)

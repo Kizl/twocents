@@ -48,6 +48,7 @@ type Server struct {
 // claudePayload is the subset of Claude Code's hook input we use.
 type claudePayload struct {
 	SessionID      string `json:"session_id"`
+	ToolUseID      string `json:"tool_use_id"`
 	Cwd            string `json:"cwd"`
 	ToolName       string `json:"tool_name"`
 	StopHookActive bool   `json:"stop_hook_active"`
@@ -96,6 +97,10 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 
 	var text string
 	switch r.PathValue("event") {
+	case "pre-tool-use":
+		// Only bookkeeping: remember which session this tool call belongs to, so
+		// the driving agent's MCP tools can be routed by tool-use id. Never blocks.
+		s.Engine.ToolUseStarted(p.ToolUseID, p.SessionID)
 	case "post-tool-use":
 		if editTools[p.ToolName] {
 			path := p.ToolInput.FilePath
@@ -131,7 +136,8 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 // AgentRequest is a call from the driving agent's MCP tools.
 type AgentRequest struct {
 	ProjectDir string `json:"project_dir"`
-	Session    string `json:"session,omitempty"` // CLAUDE_CODE_SESSION_ID when the harness provides it
+	Session    string `json:"session,omitempty"`     // CLAUDE_CODE_SESSION_ID when the harness provides it
+	ToolUseID  string `json:"tool_use_id,omitempty"` // the harness's id for this tool call (Claude Code: _meta "claudecode/toolUseId")
 	Text       string `json:"text"`
 }
 
@@ -149,17 +155,18 @@ func (s *Server) agentTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	root := core.ResolveRoot(req.ProjectDir)
+	session := s.Engine.AgentSession(req.ToolUseID, req.Session)
 	var resp AgentResponse
 	switch r.PathValue("action") {
 	case "share-context":
-		n := s.Engine.ContextShared(root, req.ProjectDir, req.Session, req.Text)
+		n := s.Engine.ContextShared(root, req.ProjectDir, session, req.Text)
 		if n == 0 {
 			resp.Text = "No advisors in this project take shared context (none subscribe, or the user hasn't shared \"context\" with them)."
 		} else {
 			resp.Text = fmt.Sprintf("Shared with %d advisor(s). Anything they want you to know will arrive with your next tool result.", n)
 		}
 	case "consult":
-		resp.Text = s.Engine.Consult(root, req.ProjectDir, req.Session, req.Text)
+		resp.Text = s.Engine.Consult(root, req.ProjectDir, session, req.Text)
 	default:
 		http.Error(w, "unknown action", 404)
 		return

@@ -39,17 +39,20 @@ type rpcErr struct {
 	Message string `json:"message"`
 }
 
-// Call forwards a tool call to the local server. Replaceable in tests.
-var Call = func(action, projectDir, text string, timeout time.Duration) (string, error) {
+// Call forwards a tool call to the local server. toolUseID is the harness's id
+// for this call, used to route it to the session that made it. Replaceable in tests.
+var Call = func(action, projectDir, text, toolUseID string, timeout time.Duration) (string, error) {
 	var resp server.AgentResponse
-	err := hookshim.Post("/v1/agent/"+action, server.AgentRequest{ProjectDir: projectDir, Session: SessionID(), Text: text},
-		timeout, &resp)
+	err := hookshim.Post("/v1/agent/"+action, server.AgentRequest{ProjectDir: projectDir, Session: SessionID(),
+		ToolUseID: toolUseID, Text: text}, timeout, &resp)
 	return resp.Text, err
 }
 
-// SessionID is the agent session this MCP server belongs to. Claude Code sets
-// CLAUDE_CODE_SESSION_ID for stdio MCP servers; without it, the server routes
-// calls to the project's most recently active session.
+// SessionID is the agent session this MCP server was started for. Claude Code
+// sets CLAUDE_CODE_SESSION_ID for stdio MCP servers, but a resumed session
+// (--continue) gets a fresh id here while its hooks report the original one, so
+// the server prefers the tool-use id binding and uses this only as a fallback.
+// Without either, calls go to the project's most recently active session.
 func SessionID() string { return os.Getenv("CLAUDE_CODE_SESSION_ID") }
 
 // ProjectDir is the repo the agent's session works in: CLAUDE_PROJECT_DIR when
@@ -135,6 +138,9 @@ func handle(m rpc, version string) (any, *rpcErr) {
 				Summary  string `json:"summary"`
 				Question string `json:"question"`
 			} `json:"arguments"`
+			Meta struct {
+				ToolUseID string `json:"claudecode/toolUseId"`
+			} `json:"_meta"`
 		}
 		if err := json.Unmarshal(m.Params, &p); err != nil {
 			return nil, &rpcErr{-32602, err.Error()}
@@ -143,9 +149,9 @@ func handle(m rpc, version string) (any, *rpcErr) {
 		var err error
 		switch p.Name {
 		case "share_context":
-			text, err = Call("share-context", ProjectDir(), p.Arguments.Summary, 10*time.Second)
+			text, err = Call("share-context", ProjectDir(), p.Arguments.Summary, p.Meta.ToolUseID, 10*time.Second)
 		case "consult":
-			text, err = Call("consult", ProjectDir(), p.Arguments.Question, 60*time.Second)
+			text, err = Call("consult", ProjectDir(), p.Arguments.Question, p.Meta.ToolUseID, 60*time.Second)
 		default:
 			return nil, &rpcErr{-32602, "unknown tool " + p.Name}
 		}
