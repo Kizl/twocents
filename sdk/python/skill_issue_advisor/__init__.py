@@ -20,6 +20,8 @@
 An advisor is an MCP server with one tool, "review". This module speaks just
 enough MCP (JSON-RPC over stdio, or streamable HTTP with JSON replies) to be
 one. Advisors built with the official `mcp` SDK work too.
+
+Reviews run at the same time, on threads: guard any state they share.
 """
 from __future__ import annotations
 
@@ -151,7 +153,15 @@ class Advisor:
 
     def serve_stdio(self, stdin=None, stdout=None):
         stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
-        lock = threading.Lock()
+        lock, calls = threading.Lock(), []
+
+        def answer(msg):
+            resp = self.handle(msg)
+            if resp is not None:
+                with lock:
+                    stdout.write(json.dumps(resp) + "\n")
+                    stdout.flush()
+
         for line in stdin:
             line = line.strip()
             if not line:
@@ -160,11 +170,15 @@ class Advisor:
                 msg = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            resp = self.handle(msg)
-            if resp is not None:
-                with lock:
-                    stdout.write(json.dumps(resp) + "\n")
-                    stdout.flush()
+            if msg.get("method") == "tools/call":
+                # Reviews run at once, as they do over HTTP, so a slow one doesn't hold up other sessions.
+                calls = [t for t in calls if t.is_alive()]
+                calls.append(threading.Thread(target=answer, args=(msg,), daemon=True))
+                calls[-1].start()
+            else:
+                answer(msg)
+        for t in calls:
+            t.join()
 
     def serve_http(self, host: str = "127.0.0.1", port: int = 7600, path: str = "/mcp"):
         advisor = self

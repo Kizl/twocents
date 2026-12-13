@@ -72,3 +72,40 @@ func TestConsultRoutedByToolUseID(t *testing.T) {
 		t.Fatalf("findings in the wrong sessions: %v", snap)
 	}
 }
+
+type promptAdvisor struct{ prompts chan string }
+
+func (promptAdvisor) Name() string     { return "prompts" }
+func (promptAdvisor) Events() []string { return []string{core.EventTaskStarted} }
+func (a promptAdvisor) Review(_ context.Context, ev core.Event) ([]core.Finding, error) {
+	a.prompts <- ev.Prompt
+	return nil, nil
+}
+
+// Claude Code reports finished background work through UserPromptSubmit.
+func TestBackgroundNoticeIsNotATask(t *testing.T) {
+	root, a := t.TempDir(), promptAdvisor{make(chan string, 9)}
+	e := core.NewEngine(core.BuiltinOnly(func(string, core.Config) []core.Advisor { return []core.Advisor{a} }),
+		log.New(io.Discard, "", 0))
+	srv := httptest.NewServer((&Server{Engine: e, Log: log.New(io.Discard, "", 0)}).Handler())
+	defer srv.Close()
+	notice := "<task-notification>\n<task-id>b1</task-id>\n</task-notification>"
+	asked := "what does this mean?\n" + notice
+	for _, prompt := range []string{notice, asked, notice + "\nfix that"} {
+		raw, _ := json.Marshal(map[string]any{"session_id": "s", "cwd": root, "prompt": prompt})
+		b, _ := json.Marshal(HookRequest{ProjectDir: root, Payload: raw})
+		resp, err := http.Post(srv.URL+"/v1/hook/claude/user-prompt-submit", "application/json", bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+	}
+	close(a.prompts)
+	var got []string
+	for p := range a.prompts {
+		got = append(got, p)
+	}
+	if len(got) != 2 || got[0] != asked || got[1] != notice+"\nfix that" {
+		t.Fatalf("advisors saw %q", got)
+	}
+}

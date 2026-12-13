@@ -126,7 +126,12 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 		return
 	case "user-prompt-submit":
 		// Plain stdout from UserPromptSubmit is added to the agent's context.
-		resp := HookResponse{Stdout: s.Engine.TaskStarted(root, p.Cwd, p.SessionID, p.Prompt)}
+		var resp HookResponse
+		if isNotice(p.Prompt) {
+			resp.Stdout = s.Engine.Deliver(root, p.SessionID)
+		} else {
+			resp.Stdout = s.Engine.TaskStarted(root, p.Cwd, p.SessionID, p.Prompt)
+		}
 		w.Header().Set("content-type", "application/json")
 		json.NewEncoder(w).Encode(resp)
 		return
@@ -141,6 +146,14 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("content-type", "application/json")
 	json.NewEncoder(w).Encode(resp)
+}
+
+// isNotice reports whether a prompt is Claude Code saying that background work
+// finished. It comes through the same hook as the user's messages, but it is not
+// a task: advisors shouldn't review it, and it doesn't renew the wake limit.
+func isNotice(prompt string) bool {
+	p := strings.TrimSpace(prompt)
+	return strings.HasPrefix(p, "<task-notification>") && strings.HasSuffix(p, "</task-notification>")
 }
 
 // stopKey pairs the two Stop hooks, which the harness starts at the same time

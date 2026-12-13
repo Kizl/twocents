@@ -270,6 +270,8 @@ def review(event):
 advisor.run()   # stdio; or advisor.run(http=("127.0.0.1", 7600))
 ```
 
+Reviews run at the same time, on threads, so guard any state they share.
+
 The official `mcp` SDK also works, in either version (`MCPServer` in 2.x, `FastMCP` in
 1.x). Declare `type: Literal[...]` on your event model; skill-issue reads it from the
 generated schema.
