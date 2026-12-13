@@ -4,24 +4,28 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/Kizl/skill-issue/internal/core"
+	"github.com/Kizl/skill-issue/internal/model"
 )
 
 type recordingModel struct {
 	mu      sync.Mutex
 	prompts []string
+	models  []string
 	reply   string
 }
 
-func (m *recordingModel) Complete(_ context.Context, _, prompt string) (string, error) {
+func (m *recordingModel) Complete(_ context.Context, r model.Request) (model.Reply, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.prompts = append(m.prompts, prompt)
-	return m.reply, nil
+	m.prompts = append(m.prompts, r.Prompt)
+	m.models = append(m.models, r.Model)
+	return model.Reply{Text: m.reply}, nil
 }
 
 func TestReviewAppliesMatchingRulesOnly(t *testing.T) {
@@ -63,5 +67,20 @@ func TestParseTolerance(t *testing.T) {
 	got := Parse("```json\n[{\"rule\":\"r\",\"evidence\":\"e\",\"confidence\":0.8},{\"rule\":\"\",\"evidence\":\"e\"}]\n```")
 	if len(got) != 1 || got[0].Rule != "r" {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestRuleModel(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, ".skill-issue", "rules"), 0o755)
+	os.MkdirAll(filepath.Join(root, ".claude", "skills", "s"), 0o755)
+	os.WriteFile(filepath.Join(root, ".skill-issue", "rules", "hard.md"), []byte("---\nmodel: claude-sonnet-5-5\n---\nx\n"), 0o644)
+	os.WriteFile(filepath.Join(root, ".claude", "skills", "s", "SKILL.md"), []byte("---\nmodel: opus\n---\nx\n"), 0o644)
+	m := &recordingModel{reply: "[]"}
+	New(root, core.DefaultConfig(), m).Review(context.Background(), core.Event{Type: core.EventFileChanged, File: "a.py",
+		Diff: "+x\n", Added: []core.AddedLine{{Line: 1, Text: "x"}}})
+	sort.Strings(m.models)
+	if strings.Join(m.models, ",") != ",claude-sonnet-5-5" {
+		t.Fatalf("want the rule's model, and a skill's own model setting ignored: %q", m.models)
 	}
 }

@@ -28,7 +28,7 @@ harness ──▶ adapter ──▶ core engine ──▶ advisors
 | Server | `internal/server` | unix socket (0600, one per user), one flock'd instance, idle exit, adapter routes |
 | Engine | `internal/core` | diffs against snapshots or git HEAD; event dispatch; filtering; dedupe; finding lifecycle; delivery budget; Stop logic |
 | Rules advisor | `internal/advisor/rules` | reads rule files on every event; one model call per applicable rule file, in parallel |
-| Model | `internal/model` | Anthropic Messages API (gateway-aware) or a CLI command |
+| Model | `internal/model` | Anthropic Messages API (gateway-aware), Claude Code, or your own command; reports tokens and cost |
 | Connect | `internal/connect` | idempotent edits to the harness's settings file |
 
 ## Event flow (hook mode)
@@ -178,7 +178,7 @@ Locking the full dependency tree for npm and PyPI is future work.
 ## Audit trail
 
 `internal/audit` appends JSON Lines to `~/.skill-issue/audit/<day>.jsonl`. The engine writes five record types:
-`event` (an edit, task or question), `review` (one advisor's run, with each model call's raw response),
+`event` (an edit, task or question), `review` (one advisor's run, with each model call's raw response, tokens and cost),
 `finding` (kept, or dropped and why), `delivery` (the exact text shown) and `outcome`. `Stories` joins them by id.
 
 - The exact rule text is stored once per version, in `audit/rules/<hash>.md`, and reviews refer to it.

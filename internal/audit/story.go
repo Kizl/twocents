@@ -70,6 +70,8 @@ type RuleStats struct {
 	Rule                                                string
 	Reviews, Errors                                     int // model calls; built-in rules only
 	Millis                                              int64
+	Tokens                                              int
+	CostUSD                                             float64 // of the calls that reported one
 	Raised, Dropped, Told                               int
 	Fixed, Overridden, Nearby, Ignored, Open, Unchecked int // of those told
 	Right, Wrong, Missed                                int // human labels
@@ -95,6 +97,8 @@ func Stats(recs []Record, labels []Label) map[string]*RuleStats {
 				s := at(r.Advisor, c.Rule)
 				s.Reviews++
 				s.Millis += c.Millis
+				s.Tokens += c.InTokens + c.OutTokens
+				s.CostUSD += c.CostUSD
 				if c.Error != "" {
 					s.Errors++
 				}

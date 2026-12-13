@@ -63,8 +63,8 @@ type RulesConfig struct {
 // ModelConfig selects how LLM advisors reach a model.
 type ModelConfig struct {
 	Provider       string `json:"provider"` // auto | anthropic | cli
-	Name           string `json:"name"`     // model id for the anthropic provider
-	Command        string `json:"command"`  // for the cli provider; prompt on stdin
+	Name           string `json:"name"`     // model id, or any name Claude Code accepts (e.g. "haiku")
+	Command        string `json:"command"`  // for the cli provider: prompt on stdin, {model} = name. "" = Claude Code
 	BaseURL        string `json:"base_url"` // upstream; default ANTHROPIC_BASE_URL or api.anthropic.com
 	TimeoutSeconds int    `json:"timeout_seconds"`
 }
@@ -112,7 +112,6 @@ func DefaultConfig() Config {
 		Model: ModelConfig{
 			Provider:       "auto",
 			Name:           "claude-haiku-5-5",
-			Command:        "claude -p --model haiku",
 			TimeoutSeconds: 120,
 		},
 	}

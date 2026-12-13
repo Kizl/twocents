@@ -89,12 +89,15 @@ type Record struct {
 
 // Call is one model call made during a review.
 type Call struct {
-	Rule     string `json:"rule"`
-	RuleSHA  string `json:"rule_sha,omitempty"` // the rule's exact text is in rules/<sha>.md
-	Model    string `json:"model,omitempty"`
-	Millis   int64  `json:"ms,omitempty"`
-	Response string `json:"response,omitempty"` // raw, before parsing
-	Error    string `json:"error,omitempty"`
+	Rule      string  `json:"rule"`
+	RuleSHA   string  `json:"rule_sha,omitempty"` // the rule's exact text is in rules/<sha>.md
+	Model     string  `json:"model,omitempty"`
+	Millis    int64   `json:"ms,omitempty"`
+	Response  string  `json:"response,omitempty"` // raw, before parsing
+	Error     string  `json:"error,omitempty"`
+	InTokens  int     `json:"in_tokens,omitempty"`
+	OutTokens int     `json:"out_tokens,omitempty"`
+	CostUSD   float64 `json:"cost_usd,omitempty"` // 0 = not reported
 
 	RuleText string `json:"-"`
 }

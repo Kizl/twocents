@@ -427,14 +427,11 @@ func (e *Engine) run(p *project, sc *scopeSet, s *session, a Advisor, ev Event) 
 	defer func() { <-sc.sem }()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(sc.cfg.Model.TimeoutSeconds+30)*time.Second)
 	defer cancel()
-	cs := &calls{}
+	ctx, modelCalls := WithCalls(ctx)
 	start := time.Now()
-	found, err := a.Review(context.WithValue(ctx, callsKey{}, cs), ev)
+	found, err := a.Review(ctx, ev)
 	rec := audit.Record{Type: audit.TReview, Project: p.root, Session: ev.Session, Event: ev.ID, File: ev.File,
-		Advisor: a.Name(), Millis: time.Since(start).Milliseconds()}
-	cs.mu.Lock()
-	rec.Calls = cs.all
-	cs.mu.Unlock()
+		Advisor: a.Name(), Millis: time.Since(start).Milliseconds(), Calls: modelCalls()}
 	if err != nil {
 		rec.Error = err.Error()
 	}

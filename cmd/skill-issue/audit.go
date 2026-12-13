@@ -190,14 +190,14 @@ func auditCmd(args []string) {
 			fmt.Println("no reviews" + where)
 			return
 		}
-		fmt.Printf("%-24s %7s %6s %6s | %6s %7s %5s | %5s %8s %6s %7s %4s | %s\n", "RULE FILE", "REVIEWS", "ERRORS", "AVG s",
+		fmt.Printf("%-24s %7s %6s %6s %8s %8s | %6s %7s %5s | %5s %8s %6s %7s %4s | %s\n", "RULE FILE", "REVIEWS", "ERRORS", "AVG s", "TOKENS", "COST",
 			"RAISED", "DROPPED", "TOLD", "FIXED", "OVERRIDE", "NEARBY", "IGNORED", "OPEN", "YOUR VERDICTS")
 		for _, k := range names {
 			s, avg := st[k], "-"
 			if s.Reviews > 0 {
 				avg = fmt.Sprintf("%.1f", float64(s.Millis)/float64(s.Reviews)/1000)
 			}
-			fmt.Printf("%-24s %7d %6d %6s | %6d %7d %5d | %5d %8d %6d %7d %4d | %d right, %d wrong, %d missed\n", k, s.Reviews, s.Errors, avg,
+			fmt.Printf("%-24s %7d %6d %6s %8s %8s | %6d %7d %5d | %5d %8d %6d %7d %4d | %d right, %d wrong, %d missed\n", k, s.Reviews, s.Errors, avg, count(s.Tokens), dollars(s.CostUSD),
 				s.Raised, s.Dropped, s.Told, s.Fixed, s.Overridden, s.Nearby, s.Ignored, s.Open+s.Unchecked, s.Right, s.Wrong, s.Missed)
 		}
 	case "show":
@@ -348,7 +348,8 @@ func printReview(dir string, r audit.Record, rule string) {
 		if rule != "" && c.Rule != rule {
 			continue
 		}
-		fmt.Printf("  %s  %.1fs  model: %s\n", c.Rule, float64(c.Millis)/1000, dash(c.Model))
+		fmt.Printf("  %s  %.1fs  model: %s  tokens: %s  cost: %s\n", c.Rule, float64(c.Millis)/1000, dash(c.Model),
+			count(c.InTokens+c.OutTokens), dollars(c.CostUSD))
 		if c.RuleSHA != "" {
 			fmt.Printf("  rule text used: %s\n", filepath.Join(dir, "rules", c.RuleSHA+".md"))
 		}
@@ -384,7 +385,12 @@ func evalCmd(args []string) {
 	for _, r := range adv.Rules() {
 		byName[r.Name] = r
 	}
-	type result struct{ caught, missed, falseAlarms, clean, errs int }
+	type result struct {
+		caught, missed, falseAlarms, clean, errs, calls int
+		millis                                          int64
+		cost                                            float64
+		models                                          map[string]bool
+	}
 	total := map[string]*result{}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -399,7 +405,7 @@ func evalCmd(args []string) {
 			log.Fatalf("case %s: no rule file named %q applies here", c.ID, c.Rule)
 		}
 		if total[c.Rule] == nil {
-			total[c.Rule] = &result{}
+			total[c.Rule] = &result{models: map[string]bool{}}
 		}
 		ran++
 		for i := 0; i < n; i++ {
@@ -410,10 +416,17 @@ func evalCmd(args []string) {
 				defer func() { <-sem }()
 				ctx, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.Model.TimeoutSeconds)*time.Second)
 				defer cancel()
+				ctx, modelCalls := core.WithCalls(ctx)
 				found, err := adv.Check(ctx, r, core.Event{Type: core.EventFileChanged, File: c.File, Diff: c.Diff})
 				mu.Lock()
 				defer mu.Unlock()
 				t := total[c.Rule]
+				for _, mc := range modelCalls() {
+					t.calls++
+					t.millis += mc.Millis
+					t.cost += mc.CostUSD
+					t.models[mc.Model] = true
+				}
 				if err != nil {
 					t.errs++
 					fmt.Printf("ERROR        %s: %v\n", c.ID, err)
@@ -474,12 +487,13 @@ func evalCmd(args []string) {
 	}
 	sort.Strings(names)
 	failed := false
-	fmt.Printf("\n%d case(s) x %d, threshold %.2f\n%-24s %-20s %-24s %s\n", ran, n, cfg.Threshold, "RULE FILE", "CAUGHT", "FALSE ALARMS", "ERRORS")
+	fmt.Printf("\n%d case(s) x %d, threshold %.2f\n%-24s %-18s %-18s %-7s %-7s %-12s %s\n", ran, n, cfg.Threshold, "RULE FILE", "CAUGHT", "FALSE ALARMS", "ERRORS", "AVG s", "COST/REVIEW", "MODEL")
 	for _, k := range names {
 		t := total[k]
 		failed = failed || t.missed+t.falseAlarms+t.errs > 0
-		fmt.Printf("%-24s %-20s %-24s %d\n", k, fmt.Sprintf("%d/%d problems", t.caught, t.caught+t.missed),
-			fmt.Sprintf("%d/%d reviews", t.falseAlarms, t.falseAlarms+t.clean), t.errs)
+		fmt.Printf("%-24s %-18s %-18s %-7d %-7.1f %-12s %s\n", k, fmt.Sprintf("%d/%d problems", t.caught, t.caught+t.missed),
+			fmt.Sprintf("%d/%d reviews", t.falseAlarms, t.falseAlarms+t.clean), t.errs,
+			float64(t.millis)/float64(t.calls)/1000, dollars(t.cost/float64(t.calls)), strings.Join(keys(t.models), ", "))
 	}
 	if failed {
 		os.Exit(1)
@@ -522,6 +536,36 @@ func parseSince(s string) time.Duration {
 	}
 	log.Fatalf("bad --since %q (try 12h or 7d)", s)
 	return 0
+}
+
+// dollars shows a cost, or "-" when the provider didn't report one.
+func dollars(v float64) string {
+	switch {
+	case v == 0:
+		return "-"
+	case v < 0.1:
+		return fmt.Sprintf("$%.4f", v)
+	}
+	return fmt.Sprintf("$%.2f", v)
+}
+
+func count(n int) string {
+	switch {
+	case n == 0:
+		return "-"
+	case n < 10000:
+		return strconv.Itoa(n)
+	}
+	return fmt.Sprintf("%dk", n/1000)
+}
+
+func keys(m map[string]bool) []string {
+	var out []string
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func atoi(s string, def int) int {

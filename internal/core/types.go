@@ -99,6 +99,16 @@ func RecordCall(ctx context.Context, c audit.Call) {
 	}
 }
 
+// WithCalls returns a context that collects the model calls made under it.
+func WithCalls(ctx context.Context) (context.Context, func() []audit.Call) {
+	cs := &calls{}
+	return context.WithValue(ctx, callsKey{}, cs), func() []audit.Call {
+		cs.mu.Lock()
+		defer cs.mu.Unlock()
+		return cs.all
+	}
+}
+
 // Advisor judges events and returns findings. Implementations must be safe for
 // concurrent use and should return quickly (nil) for events they don't care about.
 type Advisor interface {

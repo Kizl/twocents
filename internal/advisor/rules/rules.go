@@ -74,6 +74,7 @@ func ruleDirs(root string, cfg core.Config) []string {
 // Rule is one rule file.
 type Rule struct {
 	Name, Body, Enforcement, Path string
+	Model                         string // overrides the configured model
 	Paths                         []string
 	Text                          string // the whole file
 }
@@ -100,6 +101,10 @@ func Load(root string, dirs []string) []Rule {
 			}
 			meta, body := frontmatter(string(b))
 			r := Rule{Name: meta["name"], Body: body, Enforcement: meta["enforcement"], Path: f, Text: string(b)}
+			// In a SKILL.md, "model" is Claude Code's setting for running the skill.
+			if filepath.Base(f) != "SKILL.md" {
+				r.Model = meta["model"]
+			}
 			if r.Name == "" {
 				if filepath.Base(f) == "SKILL.md" {
 					r.Name = filepath.Base(filepath.Dir(f))
@@ -155,11 +160,9 @@ func listValue(v string) []string {
 // Check runs one rule file against an edit.
 func (a *Advisor) Check(ctx context.Context, r Rule, ev core.Event) ([]core.Finding, error) {
 	start := time.Now()
-	resp, err := a.model.Complete(ctx, "rules/"+r.Name, Prompt(r, ev))
-	c := audit.Call{Rule: r.Name, RuleText: r.Text, Response: resp, Millis: time.Since(start).Milliseconds()}
-	if m, ok := a.model.(interface{ ID() string }); ok {
-		c.Model = m.ID()
-	}
+	rep, err := a.model.Complete(ctx, model.Request{Advisor: "rules/" + r.Name, Prompt: Prompt(r, ev), Model: r.Model})
+	c := audit.Call{Rule: r.Name, RuleText: r.Text, Response: rep.Text, Millis: time.Since(start).Milliseconds(),
+		Model: rep.Model, InTokens: rep.InTokens, OutTokens: rep.OutTokens, CostUSD: rep.CostUSD}
 	if err != nil {
 		c.Error = err.Error()
 	}
@@ -167,7 +170,7 @@ func (a *Advisor) Check(ctx context.Context, r Rule, ev core.Event) ([]core.Find
 	if err != nil {
 		return nil, err
 	}
-	found := Parse(resp)
+	found := Parse(rep.Text)
 	for i := range found {
 		found[i].Rule = r.Name + "/" + found[i].Rule
 	}

@@ -49,6 +49,7 @@ A rule file is markdown. Frontmatter is optional:
 name: net-conventions
 paths: ["**/*.py"]          # default: all files
 enforcement: required       # default: advisory
+model: claude-sonnet-5-5    # default: the configured model
 ---
 1. `use-backoff-delay`: retry waits must use `netutil.backoff_delay(attempt)`, which returns seconds and
    does not sleep. Example: `time.sleep(netutil.backoff_delay(attempt))`.
@@ -95,7 +96,7 @@ Every review is recorded on your machine, so you can see what each reviewer did 
 skill-issue audit                 # findings in this project, and what came of each
 skill-issue audit show <id>       # the diff reviewed, the raw answer, what the agent was told, the change that followed
 skill-issue audit edits           # every reviewed edit, including the ones nobody flagged
-skill-issue audit stats           # per rule file: errors, speed, dropped, fixed, overridden, ignored
+skill-issue audit stats           # per rule file: errors, speed, tokens, cost, dropped, fixed, overridden, ignored
 ```
 
 Add `--all` for every project, or filter with `--since 7d`, `--session` and `--rule`.
@@ -309,13 +310,28 @@ jobs:
   "max_per_delivery": 5,
   "stop_wait_seconds": 90,
   "rules": { "dirs": [".skill-issue/rules", ".claude/skills"], "default_enforcement": "advisory" },
-  "model": { "provider": "auto", "name": "claude-haiku-5-5", "command": "claude -p --model haiku" }
+  "model": { "provider": "auto", "name": "claude-haiku-5-5" }
 }
 ```
 
 `provider: auto` calls the Anthropic API when `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is
 set. It respects `ANTHROPIC_BASE_URL`, so the call goes through your gateway, and it tags
-requests with `x-skill-issue-advisor`. Otherwise it runs the CLI command, with the prompt on stdin.
+requests with `x-skill-issue-advisor`. Otherwise it runs Claude Code (`claude -p`) with your login, without
+the tools, MCP servers and agent prompt that a review doesn't need.
+
+### Models and cost
+
+Each edit costs one model call per rule file that applies to it. To spend less, narrow a rule's `paths` first.
+
+- `model.name` sets the model for every rule.
+- `model:` in a rule file's frontmatter sets it for that rule. In a `SKILL.md` it's ignored, because there it's
+  Claude Code's own setting.
+- `model.command` runs something else instead of Claude Code, with the prompt on stdin. Put `{model}` where the
+  model name goes; without it, rules that set `model:` report an error.
+
+`skill-issue audit stats` shows what each rule has used, and `skill-issue eval` shows cost per review next to
+accuracy, so you can compare models before switching. Cost is Claude Code's own figure, at API prices. Calls
+made directly to the API or through your own command show `-` for cost.
 
 ## Commands
 
