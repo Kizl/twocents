@@ -15,6 +15,8 @@ def sh(args, cwd, env=None, **kw):
 class Box:
     """One throwaway repo plus its own skill-issue home (socket, server, log)."""
 
+    project = "."  # where Claude Code was opened, relative to the repo
+
     def __init__(self, out):
         # Neutral random names: the path must not tell the agent what is being tested.
         self.dir = Path(out).resolve() / uuid.uuid4().hex[:6]
@@ -52,19 +54,19 @@ class Box:
         res = next((e for e in ev if e.get("type") == "result"), {})
         return ev, res
 
-    def hook(self, event, session="s1", **payload):
+    def hook(self, event, session="s1", cwd=".", **payload):
         t = time.time()
-        body = dict(session_id=session, cwd=str(self.repo), **payload)
-        r = sh([BIN, "hook", "claude", event], self.repo, dict(self.env, CLAUDE_PROJECT_DIR=str(self.repo)),
+        body = dict(session_id=session, cwd=str(self.repo / cwd), **payload)
+        r = sh([BIN, "hook", "claude", event], self.repo, dict(self.env, CLAUDE_PROJECT_DIR=str(self.repo / self.project)),
                input=json.dumps(body), timeout=130)
         out = r.stdout.strip()
         if out.startswith("{"):
             out = json.loads(out).get("reason", "")
         return out, r.returncode, time.time() - t
 
-    def edit(self, rel, text, session="s1"):
+    def edit(self, rel, text, session="s1", cwd="."):
         self.write(rel, text)
-        return self.hook("post-tool-use", session, tool_name="Write", tool_input={"file_path": str(self.repo / rel)})
+        return self.hook("post-tool-use", session, cwd, tool_name="Write", tool_input={"file_path": str(self.repo / rel)})
 
     def tool(self, session="s1"):
         return self.hook("post-tool-use", session, tool_name="Read", tool_input={})
@@ -106,3 +108,16 @@ def tool_uses(events):
             for c in e["message"].get("content", []):
                 if c.get("type") == "tool_use":
                     yield c["name"], c["input"]
+
+
+class Checks:
+    def __init__(self):
+        self.results = []
+
+    def __call__(self, name, ok, detail=""):
+        self.results.append(bool(ok))
+        print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"  [{detail}]" if not ok else ""), flush=True)
+
+    def done(self):
+        print(f"{sum(self.results)}/{len(self.results)} passed")
+        raise SystemExit(0 if all(self.results) else 1)
