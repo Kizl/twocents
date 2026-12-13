@@ -136,3 +136,34 @@ func TestExplicitSessionRouting(t *testing.T) {
 		t.Fatalf("consult with an explicit session must not land in the most recent one: %v", snap)
 	}
 }
+
+// A running engine must notice a removed config and a moved lockfile.
+func TestScopeReloads(t *testing.T) {
+	t.Setenv("SKILL_ISSUE_HOME", t.TempDir())
+	root := t.TempDir()
+	rootCfg, pkgCfg := filepath.Join(root, ".skill-issue"), filepath.Join(root, "pkg", ".skill-issue")
+	mkdirs(t, rootCfg, pkgCfg)
+	put := func(dir, name, text string, age time.Duration) {
+		p := filepath.Join(dir, name)
+		os.WriteFile(p, []byte(text), 0o644)
+		os.Chtimes(p, time.Now().Add(-age), time.Now().Add(-age))
+	}
+	put(rootCfg, "config.json", `{"advisors":{"pkgd":{"package":"io.acme/x"},"cmd":{"command":"y"}}}`, 0)
+	put(rootCfg, "advisors.lock", `{}`, 2*time.Hour)
+	put(pkgCfg, "config.json", `{"advisors":{"inner":{"command":"z"}}}`, time.Hour) // older than the root config
+
+	f := &countingFactory{created: map[string]int{}}
+	e := NewEngine(f, log.New(io.Discard, "", 0))
+	n := func() int { return len(e.scope(e.project(root), filepath.Join(root, "pkg")).advisors) }
+	if n() != 3 {
+		t.Fatalf("want 3 advisors, got %d", n())
+	}
+	put(rootCfg, "advisors.lock", `{"advisors":{}}`, time.Hour)
+	if n(); f.created["pkgd"] != 2 || f.created["cmd"] != 1 {
+		t.Fatalf("a lockfile change should restart only packaged advisors: %v", f.created)
+	}
+	os.Remove(filepath.Join(pkgCfg, "config.json"))
+	if n() != 2 {
+		t.Fatalf("removed config still applies: %d advisors", n())
+	}
+}

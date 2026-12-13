@@ -366,10 +366,11 @@ func packageCmd(cmd string, args []string) {
 		if err != nil {
 			log.Fatal(err)
 		}
-		held := 0
+		held, failed := 0, false
 		for _, c := range changes {
 			switch {
 			case c.Err != nil:
+				failed = true
 				fmt.Printf("%s: %s → %s failed: %v\n", c.Name, c.From, c.To, c.Err)
 			case flags["check"] != nil:
 				fmt.Printf("%s: %s → %s available\n", c.Name, c.From, c.To)
@@ -385,6 +386,9 @@ func packageCmd(cmd string, args []string) {
 		}
 		if held > 0 {
 			fmt.Println("re-run with --yes to accept the changes marked NEEDS REVIEW")
+		}
+		if failed {
+			os.Exit(1)
 		}
 		if flags["check"] != nil && len(changes) > 0 {
 			os.Exit(1) // for CI: a scheduled job can open a PR when updates exist

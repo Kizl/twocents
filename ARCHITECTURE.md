@@ -157,13 +157,14 @@ documents, and the code lives on npm, PyPI or as `.mcpb` bundles. The package ma
    leaves a half-written copy. Each install records its launch command in `install.json`.
 3. **Probe:** starts the advisor and runs the MCP handshake to read its declared
    events. A server without a `review` tool is rejected.
-4. **Lock:** `.skill-issue/advisors.lock` holds the version, integrity and events.
-   `install` reproduces it without the registry. At runtime, advisors are resolved from
+4. **Lock:** `.skill-issue/advisors.lock` holds the version, integrity, launch arguments
+   and events. `install` reproduces it without the registry. At runtime, advisors are resolved from
    the lockfile and never installed on the fly, so a session can't stall on a download.
 
 Updates are filtered by policy, and a change is held for review if it crosses a major
 version or adds subscriptions. The engine reloads advisors whenever `config.json` or
-`advisors.lock` changes.
+`advisors.lock` changes. `install` touches the lockfile, so a running server also loads
+advisors it had skipped as not installed.
 
 What the integrity check covers:
 

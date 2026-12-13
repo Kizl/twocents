@@ -25,6 +25,7 @@ type LockEntry struct {
 	RegistryType string   `json:"registryType"`
 	Identifier   string   `json:"identifier"`
 	Integrity    string   `json:"integrity,omitempty"` // sha256-<hex> (mcpb) or npm SRI; empty if the type gives none
+	Args         []string `json:"args,omitempty"`      // launch arguments published in server.json
 	Events       []string `json:"events"`              // subscriptions declared by this version
 }
 

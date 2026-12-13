@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNewestPolicies(t *testing.T) {
@@ -79,6 +80,7 @@ func (f *fakeRegistry) handler() http.Handler {
 
 func npmServer(name, v string) Server {
 	return Server{Name: name, Version: v, Packages: []Package{{RegistryType: "npm", Identifier: "@acme/shift", Version: v,
+		PackageArguments: []Argument{{Type: "named", Name: "--tag", Value: "acme"}},
 		Transport: struct {
 			Type string `json:"type"`
 		}{"stdio"}}}}
@@ -91,7 +93,10 @@ func (fakeInstaller) Available() error { return nil }
 func (f fakeInstaller) Install(_ context.Context, pkg Package, dir string) (*Installed, error) {
 	*f.calls++
 	os.WriteFile(filepath.Join(dir, "bin"), []byte(pkg.Version), 0o755)
-	return &Installed{Command: filepath.Join(dir, "bin"), Integrity: "sri-" + pkg.Version}, nil
+	// A virtualenv script names its interpreter by absolute path.
+	os.MkdirAll(filepath.Join(dir, "venv", "bin"), 0o755)
+	os.WriteFile(filepath.Join(dir, "venv", "bin", "run"), []byte("#!"+dir+"/venv/bin/python\n"), 0o755)
+	return &Installed{Command: filepath.Join(dir, "bin"), Args: packageArgs(pkg), Integrity: "sri-" + pkg.Version}, nil
 }
 
 func setup(t *testing.T, events map[string][]string) (*Manager, string, *fakeRegistry, *int) {
@@ -171,6 +176,22 @@ func TestAddInstallUpdateFlow(t *testing.T) {
 	m.CacheDir = t.TempDir()
 	if err := m.InstallAll(ctx, root); err != nil || *calls != before+1 {
 		t.Fatalf("install all: %v calls=%d", err, *calls-before)
+	}
+	in, err := Resolve(root, m.CacheDir, "pattern-shift")
+	if err != nil || strings.Join(in.Args, " ") != "--tag acme" {
+		t.Fatalf("published arguments lost when installing from the lockfile: %+v %v", in, err)
+	}
+	dir := filepath.Dir(in.Command)
+	if b, _ := os.ReadFile(filepath.Join(dir, "venv", "bin", "run")); string(b) != "#!"+dir+"/venv/bin/python\n" {
+		t.Fatalf("script still points at the temporary directory: %s", b)
+	}
+	// install touches the lockfile so a running server loads what it had skipped.
+	lockPath := filepath.Join(root, LockFile)
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(lockPath, old, old)
+	m.InstallAll(ctx, root)
+	if st, _ := os.Stat(lockPath); time.Since(st.ModTime()) > time.Minute {
+		t.Fatal("install did not touch the lockfile")
 	}
 	// Tampered lockfile integrity is caught.
 	l, _ := ReadLock(root)

@@ -78,7 +78,7 @@ type project struct {
 type scopeSet struct {
 	chain      []string
 	cfg        Config
-	mod        time.Time
+	stamp      string // chainStamp when built
 	builtins   []Advisor
 	sharedKeys []string
 	advisors   []Advisor
@@ -110,16 +110,23 @@ func (e *Engine) project(root string) *project {
 	return p
 }
 
-func chainMod(chain []string) time.Time {
-	var mod time.Time
+// chainStamp changes whenever a config or lockfile in chain is added, edited or removed.
+func chainStamp(chain []string) string {
+	var b strings.Builder
 	for _, dir := range chain {
-		for _, f := range []string{"config.json", "advisors.lock"} {
-			if st, err := os.Stat(filepath.Join(dir, f)); err == nil && st.ModTime().After(mod) {
-				mod = st.ModTime()
-			}
-		}
+		b.WriteString(fileStamp(filepath.Join(dir, "config.json")) + "," + lockStamp(dir) + ";")
 	}
-	return mod
+	return b.String()
+}
+
+func lockStamp(dir string) string { return fileStamp(filepath.Join(dir, "advisors.lock")) }
+
+func fileStamp(path string) string {
+	st, err := os.Stat(path)
+	if err != nil {
+		return "-"
+	}
+	return fmt.Sprintf("%d/%d", st.ModTime().UnixNano(), st.Size())
 }
 
 // scope returns the advisor set for dir (an absolute directory inside the
@@ -127,17 +134,17 @@ func chainMod(chain []string) time.Time {
 func (e *Engine) scope(p *project, dir string) *scopeSet {
 	chain := ScopeChain(p.root, dir)
 	key := strings.Join(chain, "\x00")
-	mod := chainMod(chain)
+	stamp := chainStamp(chain)
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if sc := p.scopes[key]; sc != nil && sc.mod.Equal(mod) {
+	if sc := p.scopes[key]; sc != nil && sc.stamp == stamp {
 		return sc
 	}
 	cfg, err := LoadConfigChain(chain)
 	if err != nil {
 		e.logger.Printf("%s: bad config, using what loaded: %v", p.root, err)
 	}
-	sc := &scopeSet{chain: chain, cfg: cfg, mod: mod, sem: make(chan struct{}, max(1, cfg.MaxParallel))}
+	sc := &scopeSet{chain: chain, cfg: cfg, stamp: stamp, sem: make(chan struct{}, max(1, cfg.MaxParallel))}
 	sc.builtins = e.factory.Builtin(p.root, cfg)
 	sc.advisors = append(sc.advisors, sc.builtins...)
 	names := make([]string, 0, len(cfg.Advisors))
@@ -152,6 +159,9 @@ func (e *Engine) scope(p *project, dir string) *scopeSet {
 		}
 		acJSON, _ := json.Marshal(ac)
 		k := cfg.Origins[name] + "\x00" + name + "\x00" + string(acJSON)
+		if ac.Package != "" { // the version to run comes from the lockfile
+			k += "\x00" + lockStamp(cfg.Origins[name])
+		}
 		a := p.shared[k]
 		if a == nil {
 			if a, err = e.factory.External(p.root, name, ac, cfg.Origins[name]); err != nil {

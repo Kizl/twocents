@@ -1,6 +1,7 @@
 package pkgmgr
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Kizl/skill-issue/internal/advisor/external"
 	"github.com/Kizl/skill-issue/internal/core"
@@ -126,6 +128,9 @@ func (m *Manager) ensure(ctx context.Context, server string, pkg Package, want s
 	for k, v := range in.Env {
 		in.Env[k] = fix(v)
 	}
+	if err := fixScripts(filepath.Join(tmp, "venv", "bin"), tmp, dir); err != nil {
+		return nil, err
+	}
 	in.Server, in.Version, in.RegistryType, in.Identifier = server, pkg.Version, pkg.RegistryType, pkg.Identifier
 	b, _ := json.MarshalIndent(in, "", "  ")
 	if err := os.WriteFile(filepath.Join(tmp, "install.json"), b, 0o644); err != nil {
@@ -139,6 +144,29 @@ func (m *Manager) ensure(ctx context.Context, server string, pkg Package, want s
 		return nil, err
 	}
 	return in, nil
+}
+
+// fixScripts points the scripts of a moved virtualenv at its new location: each
+// one names its interpreter by absolute path. A missing bin is not an error.
+func fixScripts(bin, from, to string) error {
+	entries, _ := os.ReadDir(bin)
+	for _, e := range entries {
+		if !e.Type().IsRegular() { // python itself is a symlink
+			continue
+		}
+		p := filepath.Join(bin, e.Name())
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if !bytes.HasPrefix(b, []byte("#!")) || !bytes.Contains(b, []byte(from)) {
+			continue
+		}
+		if err := os.WriteFile(p, bytes.ReplaceAll(b, []byte(from), []byte(to)), 0o755); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func readInstalled(dir string) (*Installed, error) {
@@ -193,7 +221,7 @@ func (m *Manager) Add(ctx context.Context, dir, server string, o AddOptions) (*L
 		return nil, fmt.Errorf("%s is an MCP server but has no \"review\" tool, so it isn't a skill-issue advisor", s.Name)
 	}
 	entry := LockEntry{Server: s.Name, Version: pkg.Version, RegistryType: pkg.RegistryType,
-		Identifier: pkg.Identifier, Integrity: in.Integrity, Events: events}
+		Identifier: pkg.Identifier, Integrity: in.Integrity, Args: packageArgs(pkg), Events: events}
 	lock, err := ReadLock(dir)
 	if err != nil {
 		return nil, err
@@ -248,6 +276,9 @@ func pkgFromLock(e LockEntry) Package {
 	if e.RegistryType == "mcpb" {
 		p.FileSHA256 = strings.TrimPrefix(e.Integrity, "sha256-")
 	}
+	for _, a := range e.Args {
+		p.PackageArguments = append(p.PackageArguments, Argument{Type: "positional", Value: a})
+	}
 	return p
 }
 
@@ -266,6 +297,10 @@ func (m *Manager) InstallAll(ctx context.Context, dir string) error {
 			failed = append(failed, name)
 		}
 	}
+	// A running server skipped advisors that weren't installed. Touching the
+	// lockfile makes it load them.
+	now := time.Now()
+	os.Chtimes(filepath.Join(dir, LockFile), now, now)
 	if len(failed) > 0 {
 		return fmt.Errorf("failed to install: %s", strings.Join(failed, ", "))
 	}
@@ -363,7 +398,7 @@ func (m *Manager) Update(ctx context.Context, dir string, o UpdateOptions) ([]Ch
 						c.NeedsReview = c.MajorBump || len(c.AddedEvents) > 0
 						if !c.NeedsReview || o.Yes {
 							lock.Advisors[st.Name] = LockEntry{Server: s.Name, Version: pkg.Version, RegistryType: pkg.RegistryType,
-								Identifier: pkg.Identifier, Integrity: in.Integrity, Events: events}
+								Identifier: pkg.Identifier, Integrity: in.Integrity, Args: packageArgs(pkg), Events: events}
 							c.Applied = true
 						}
 					}
