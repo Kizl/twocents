@@ -74,7 +74,8 @@ Messages explain themselves, so you don't need to change AGENTS.md or CLAUDE.md.
 ## Disagreeing is allowed, silently ignoring a finding is not
 
 When the agent has a good reason not to follow a rule (for example, the user explicitly
-asked for it), it leaves the code and adds a marker on that line:
+asked for it), it leaves the code and adds a marker on that line, or in a comment directly
+above or below it:
 
 ```python
 time.sleep(2)  # skill-issue: allow use-backoff-delay — upstream rate limiter needs a fixed interval
@@ -85,6 +86,48 @@ time.sleep(2)  # skill-issue: allow use-backoff-delay — upstream rate limiter 
   is fixed or carries the marker. This happens once per stop, so it can't loop forever.
 
 The marker stays in the diff, so whoever reviews the PR sees every exception.
+
+## Auditing your reviewers
+
+Every review is recorded on your machine, so you can see what each reviewer did and whether it helped:
+
+```bash
+skill-issue audit                 # findings in this project, and what came of each
+skill-issue audit show <id>       # the diff reviewed, the raw answer, what the agent was told, the change that followed
+skill-issue audit edits           # every reviewed edit, including the ones nobody flagged
+skill-issue audit stats           # per rule file: errors, speed, dropped, fixed, overridden, ignored
+```
+
+Add `--all` for every project, or filter with `--since 7d`, `--session` and `--rule`.
+
+| Outcome | Meaning |
+|---|---|
+| `fixed` | the line is gone; linked to the edit that did it |
+| `overridden` | the agent left it with a `skill-issue: allow` marker |
+| `nearby` | the line is unchanged, but the agent edited right next to it. Judge this one yourself |
+| `ignored` | the agent finished and the line is still there |
+| `stale` | the line was gone before the agent was told, so it isn't credited to the reviewer |
+| `delivered` | told, and the turn hasn't ended. Notes and answers stay here, as they have no line to check |
+
+`fixed` means the line changed after the agent was told. It doesn't prove the advice was right, so
+give your own verdict. Verdicts become eval cases:
+
+```bash
+skill-issue audit label <finding> right|wrong [note]
+skill-issue audit miss <edit> <rule> "<line it should have flagged>"
+skill-issue audit export > cases.jsonl
+skill-issue eval cases.jsonl --n 5      # after editing a rule: what it catches, misses and wrongly flags
+```
+
+`eval` calls the model once per case per repeat, and exits 1 on any miss, false alarm or error. You can
+also write cases by hand, one JSON object per line: `rule`, `file`, `diff`, `flag` (lines it must flag)
+and `pass` (lines it must not, or `["*"]` for all others). It covers the built-in rules reviewer, not
+external advisors.
+
+Records are in `~/.skill-issue/audit/`, readable only by you. They contain your code, and your prompts if you
+share those with an advisor. They're deleted after 90 days; verdicts are kept. To change that, set
+`{"audit": {"keep_days": 30}}` or `{"audit": {"disabled": true}}` in `~/.skill-issue/config.json`. It takes
+effect when the server next starts.
 
 ## Advice an agent can receive
 

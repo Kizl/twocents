@@ -26,6 +26,9 @@ type Config struct {
 	// Registry is the MCP Registry used for packaged advisors (default: the official one).
 	Registry string `json:"registry,omitempty"`
 
+	// Audit controls the local record of reviews. Only the user's own config is read.
+	Audit AuditConfig `json:"audit"`
+
 	// Origins records the scope directory each advisor was configured in
 	// (the user's Home() or a .skill-issue/ folder); its lockfile lives there.
 	Origins map[string]string `json:"-"`
@@ -41,6 +44,12 @@ func Home() string {
 	}
 	home, _ := os.UserHomeDir()
 	return filepath.Join(home, ".skill-issue")
+}
+
+// AuditConfig configures the audit log under Home()/audit.
+type AuditConfig struct {
+	Disabled bool `json:"disabled"`
+	KeepDays int  `json:"keep_days"` // delete daily records older than this; 0 = keep forever
 }
 
 // RulesConfig configures the built-in rules advisor.
@@ -99,6 +108,7 @@ func DefaultConfig() Config {
 			MaxRulesPerEvent:   8,
 			DefaultEnforcement: Advisory,
 		},
+		Audit: AuditConfig{KeepDays: 90},
 		Model: ModelConfig{
 			Provider:       "auto",
 			Name:           "claude-haiku-5-5",

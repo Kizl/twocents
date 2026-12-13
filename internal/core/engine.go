@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Kizl/skill-issue/internal/audit"
 	"github.com/Kizl/skill-issue/internal/diff"
 )
 
@@ -42,6 +43,8 @@ func (f BuiltinOnly) External(string, string, AdvisorConfig, string) (Advisor, e
 type Engine struct {
 	factory AdvisorFactory
 	logger  *log.Logger
+	// Audit records reviews and their results. Nil disables it; set before use.
+	Audit *audit.Log
 
 	mu       sync.Mutex
 	projects map[string]*project
@@ -86,6 +89,7 @@ type scopeSet struct {
 }
 
 type session struct {
+	id       string
 	findings map[string]*Finding // by ID; also serves as session-scoped dedupe
 	inflight int
 }
@@ -209,7 +213,7 @@ func (p *project) session(id string) *session {
 	p.lastSession = id
 	s := p.sessions[id]
 	if s == nil {
-		s = &session{findings: map[string]*Finding{}}
+		s = &session{id: id, findings: map[string]*Finding{}}
 		p.sessions[id] = s
 	}
 	return s
@@ -263,7 +267,7 @@ func (e *Engine) FileChanged(root, sessionID, path string) {
 	if len(d) > sc.cfg.MaxDiffChars {
 		d = d[:sc.cfg.MaxDiffChars] + "\n... [diff truncated]\n"
 	}
-	ev := Event{Type: EventFileChanged, Project: root, Session: sessionID, File: rel, Diff: d}
+	ev := Event{ID: audit.NewID(), Type: EventFileChanged, Project: root, Session: sessionID, File: rel, Diff: d}
 	for _, a := range r.Added {
 		ev.Added = append(ev.Added, AddedLine{Line: a.Line, Text: a.Text})
 	}
@@ -292,7 +296,7 @@ func (e *Engine) TaskStarted(root, cwd, sessionID, prompt string) string {
 		case <-time.After(time.Duration(sc.cfg.TaskStartWaitMs) * time.Millisecond):
 		}
 	}
-	return e.Deliver(root, sessionID)
+	return e.deliver(root, sessionID, "prompt")
 }
 
 // ContextShared forwards what the driving agent chose to tell advisors. Any
@@ -321,7 +325,7 @@ func (e *Engine) Consult(root, cwd, sessionID, question string) string {
 	case <-done:
 	case <-time.After(time.Duration(sc.cfg.ConsultWaitMs) * time.Millisecond):
 	}
-	out := strings.TrimSuffix(e.Deliver(root, sid), toolHint) // the agent is already using the tools
+	out := strings.TrimSuffix(e.deliver(root, sid, "consult"), toolHint) // the agent is already using the tools
 	if out == "" {
 		return fmt.Sprintf("[skill-issue] %d advisor(s) considered your question and had nothing concrete to add.", n)
 	}
@@ -379,6 +383,13 @@ func (e *Engine) dispatchNotify(p *project, sc *scopeSet, sessionID string, ev E
 		}
 	}
 	s.inflight += len(targets)
+	if ev.ID == "" {
+		ev.ID = audit.NewID()
+	}
+	e.auditEvent(p, ev, targets)
+	if ev.Type == EventFileChanged {
+		e.auditEdit(p, s, ev)
+	}
 	e.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, a := range targets {
@@ -416,18 +427,21 @@ func (e *Engine) run(p *project, sc *scopeSet, s *session, a Advisor, ev Event) 
 	defer func() { <-sc.sem }()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(sc.cfg.Model.TimeoutSeconds+30)*time.Second)
 	defer cancel()
-	found, err := a.Review(ctx, ev)
+	cs := &calls{}
+	start := time.Now()
+	found, err := a.Review(context.WithValue(ctx, callsKey{}, cs), ev)
+	rec := audit.Record{Type: audit.TReview, Project: p.root, Session: ev.Session, Event: ev.ID, File: ev.File,
+		Advisor: a.Name(), Millis: time.Since(start).Milliseconds()}
+	cs.mu.Lock()
+	rec.Calls = cs.all
+	cs.mu.Unlock()
+	if err != nil {
+		rec.Error = err.Error()
+	}
+	e.Audit.Write(rec)
 	if err != nil {
 		e.logger.Printf("advisor %s on %s: %v", a.Name(), ev.File, err)
 		return
-	}
-	added := map[string]int{}
-	for _, l := range ev.Added {
-		if t := strings.TrimSpace(l.Text); t != "" {
-			if _, ok := added[t]; !ok {
-				added[t] = l.Line
-			}
-		}
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -438,36 +452,46 @@ func (e *Engine) run(p *project, sc *scopeSet, s *session, a Advisor, ev Event) 
 		f.Advisor, f.File = a.Name(), ev.File
 		f.Evidence = strings.TrimSpace(f.Evidence)
 		f.Ref = filepath.ToSlash(strings.TrimPrefix(strings.TrimSpace(f.Ref), "./"))
+		drop := func(reason string) {
+			e.auditFinding(p, ev, &f, reason)
+		}
 		if f.Confidence < sc.cfg.Threshold {
+			drop(fmt.Sprintf("confidence below %.2f", sc.cfg.Threshold))
 			e.logger.Printf("filtered %s/%s: confidence %.2f", a.Name(), f.Rule, f.Confidence)
 			continue
 		}
 		switch f.Kind {
 		case KindViolation:
-			line, ok := added[f.Evidence]
+			line, ok := QuotedLine(ev.Added, f.Evidence)
 			if ev.Type != EventFileChanged || !ok {
+				drop("quoted line was not added by this edit")
 				e.logger.Printf("filtered %s/%s: evidence is not an added line", a.Name(), f.Rule)
 				continue
 			}
-			if allows(f.Evidence, f.Rule) {
-				continue // already overridden in the code
+			f.Evidence = strings.TrimSpace(line.Text)
+			if allows(f.Evidence, f.Rule) || status(p.root, &f) == StateOverridden {
+				drop("line already carries an allow marker")
+				continue
 			}
-			f.Line = line
+			f.Line = line.Line
 			if f.Enforcement != Required {
 				f.Enforcement = Advisory
 			}
 		case KindSuggestion, KindContext:
 			if f.Ref == "" || strings.HasPrefix(f.Ref, "..") || filepath.IsAbs(f.Ref) {
+				drop("needs a file in this repo to point to")
 				e.logger.Printf("filtered %s/%s: %s needs a repo-relative ref", a.Name(), f.Rule, f.Kind)
 				continue
 			}
 			if _, err := os.Stat(filepath.Join(p.root, f.Ref)); err != nil {
+				drop("the file it points to does not exist")
 				e.logger.Printf("filtered %s/%s: ref %s does not exist", a.Name(), f.Rule, f.Ref)
 				continue
 			}
 			f.Enforcement, f.Line = Advisory, 0
 		case KindAnswer:
 			if ev.Type != EventConsult {
+				drop("an answer, but nobody asked")
 				e.logger.Printf("filtered %s/%s: answers are only for consult", a.Name(), f.Rule)
 				continue
 			}
@@ -478,19 +502,49 @@ func (e *Engine) run(p *project, sc *scopeSet, s *session, a Advisor, ev Event) 
 			}
 			f.Enforcement, f.Line = Advisory, 0
 		default:
+			drop("unknown kind")
 			e.logger.Printf("filtered %s/%s: unknown kind %q", a.Name(), f.Rule, f.Kind)
 			continue
 		}
 		f.ID = findingID(f)
 		if prev, seen := s.findings[f.ID]; seen && prev.State != StateResolved && prev.State != StateStale {
-			continue // already known this session; a fixed-then-reintroduced issue is reported again
+			drop("already raised in this session")
+			continue // a fixed-then-reintroduced issue is reported again
 		}
-		f.State, f.Created = StatePending, time.Now()
+		f.State, f.Created, f.AuditID = StatePending, time.Now(), audit.NewID()
+		e.auditFinding(p, ev, &f, audit.Kept)
 		ff := f
 		s.findings[f.ID] = &ff
 		e.logger.Printf("ADVICE %s %s/%s %s", f.Kind, f.Advisor, f.Rule, firstNonEmpty(f.Ref, fmt.Sprintf("%s:%d", f.File, f.Line)))
 	}
 }
+
+// QuotedLine finds the added line a reviewer meant. Reviewers sometimes leave
+// off a leading brace or quote the next line too, so after an exact match it
+// accepts a quote whose first line is part of exactly one added line. A quote
+// that is short, ambiguous or not in the edit matches nothing.
+func QuotedLine(added []AddedLine, quote string) (AddedLine, bool) {
+	first, _, _ := strings.Cut(strings.TrimSpace(quote), "\n")
+	first = strings.TrimSpace(first)
+	if first == "" {
+		return AddedLine{}, false
+	}
+	var partial []AddedLine
+	for _, l := range added {
+		if strings.TrimSpace(l.Text) == first {
+			return l, true
+		}
+		if strings.Contains(l.Text, first) {
+			partial = append(partial, l)
+		}
+	}
+	if len(first) >= minPartialQuote && len(partial) == 1 {
+		return partial[0], true
+	}
+	return AddedLine{}, false
+}
+
+const minPartialQuote = 6
 
 func firstNonEmpty(a, b string) string {
 	if a != "" {
@@ -539,21 +593,35 @@ func status(root string, f *Finding) string {
 	if err != nil {
 		return StateResolved
 	}
-	for _, line := range strings.Split(string(b), "\n") {
-		if strings.Contains(line, f.Evidence) {
-			if allows(line, f.Rule) {
-				return StateOverridden
-			}
-			return "open"
+	lines := strings.Split(string(b), "\n")
+	state := StateResolved
+	for i, line := range lines {
+		// Compare whole lines: `deps.fs.rm(p)` contains `fs.rm(p)` but fixes it.
+		same := strings.TrimSpace(line) == f.Evidence
+		if !same && !(strings.Contains(line, f.Evidence) && allows(line, f.Rule)) {
+			continue
 		}
+		if allows(line, f.Rule) || i > 0 && commentAllows(lines[i-1], f.Rule) || i+1 < len(lines) && commentAllows(lines[i+1], f.Rule) {
+			state = StateOverridden
+			continue
+		}
+		return "open"
 	}
-	return StateResolved
+	return state
 }
+
+var commentRe = regexp.MustCompile(`^\s*(//|#|/\*|\*|--|<!--|;)`)
+
+// commentAllows reports whether line is only a comment and carries an override
+// marker for rule. Agents often put the marker above or below a long line.
+func commentAllows(line, rule string) bool { return commentRe.MatchString(line) && allows(line, rule) }
 
 // Deliver returns steering text for the agent after a tool call, or "" to stay
 // silent. Only pending findings still present in the code are delivered, most
 // important first, capped by the attention budget.
-func (e *Engine) Deliver(root, sessionID string) string {
+func (e *Engine) Deliver(root, sessionID string) string { return e.deliver(root, sessionID, "tool") }
+
+func (e *Engine) deliver(root, sessionID, via string) string {
 	p := e.project(root)
 	budget := e.scope(p, root).cfg.MaxPerDelivery
 	e.mu.Lock()
@@ -570,7 +638,9 @@ func (e *Engine) Deliver(root, sessionID string) string {
 		return ""
 	}
 	e.logger.Printf("delivering %d finding(s)", len(items))
-	return Format(items, nil)
+	text := Format(items, nil)
+	e.auditDelivery(p, s, via, text, items)
+	return text
 }
 
 func (e *Engine) collectPending(p *project, s *session) []*Finding {
@@ -582,8 +652,10 @@ func (e *Engine) collectPending(p *project, s *session) []*Finding {
 		switch status(p.root, f) {
 		case StateResolved:
 			f.State = StateStale
+			e.auditOutcome(p, s, f, audit.Stale, "", "")
 		case StateOverridden:
 			f.State = StateOverridden
+			e.auditOutcome(p, s, f, audit.Overridden, "", "")
 		default:
 			items = append(items, f)
 		}
@@ -646,11 +718,15 @@ func (e *Engine) Stop(root, sessionID string, stopActive bool) string {
 		switch status(p.root, f) {
 		case StateResolved:
 			f.State = StateResolved
+			e.auditOutcome(p, s, f, audit.Fixed, "", p.unseenDiff(f.File))
 		case StateOverridden:
 			f.State = StateOverridden
+			e.auditOutcome(p, s, f, audit.Overridden, "", p.unseenDiff(f.File))
 		default:
 			if f.Enforcement == Required && !stopActive {
 				unresolved = append(unresolved, f)
+			} else if f.outcome != audit.Nearby {
+				e.auditOutcome(p, s, f, audit.Ignored, "", "")
 			}
 		}
 	}
@@ -661,7 +737,9 @@ func (e *Engine) Stop(root, sessionID string, stopActive bool) string {
 		return ""
 	}
 	e.logger.Printf("stop blocked: %d new, %d unresolved required", len(pending), len(unresolved))
-	return Format(pending, unresolved)
+	text := Format(pending, unresolved)
+	e.auditDelivery(p, s, "stop", text, append(pending, unresolved...))
+	return text
 }
 
 const toolHint = "\n(If you have skill-issue's MCP tools: `share_context` tells advisors your intent; `consult` asks them a question.)\n"
@@ -681,7 +759,7 @@ func Format(fresh, unresolved []*Finding) string {
 	if len(issues)+len(unresolved) > 0 {
 		fmt.Fprintf(&sb, "[skill-issue] Advisor agents reviewed your recent edits against this project's rules and found %d issue(s). "+
 			"Fix each one. If you have a concrete reason not to (for example, the user explicitly asked for it), leave the code "+
-			"and add a comment containing `skill-issue: allow <rule>` plus your reason on that same line.\n", len(issues)+len(unresolved))
+			"and add a comment containing `skill-issue: allow <rule>` plus your reason on that same line, or in a comment directly above or below it.\n", len(issues)+len(unresolved))
 		for _, f := range issues {
 			note := ""
 			if f.Enforcement == Required {

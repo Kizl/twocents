@@ -21,7 +21,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/Kizl/skill-issue/internal/audit"
 	"github.com/Kizl/skill-issue/internal/core"
 	"github.com/Kizl/skill-issue/internal/glob"
 	"github.com/Kizl/skill-issue/internal/model"
@@ -73,6 +75,7 @@ func ruleDirs(root string, cfg core.Config) []string {
 type Rule struct {
 	Name, Body, Enforcement, Path string
 	Paths                         []string
+	Text                          string // the whole file
 }
 
 // Load reads every rule file from the configured directories.
@@ -96,7 +99,7 @@ func Load(root string, dirs []string) []Rule {
 				continue
 			}
 			meta, body := frontmatter(string(b))
-			r := Rule{Name: meta["name"], Body: body, Enforcement: meta["enforcement"], Path: f}
+			r := Rule{Name: meta["name"], Body: body, Enforcement: meta["enforcement"], Path: f, Text: string(b)}
 			if r.Name == "" {
 				if filepath.Base(f) == "SKILL.md" {
 					r.Name = filepath.Base(filepath.Dir(f))
@@ -149,18 +152,46 @@ func listValue(v string) []string {
 	return out
 }
 
+// Check runs one rule file against an edit.
+func (a *Advisor) Check(ctx context.Context, r Rule, ev core.Event) ([]core.Finding, error) {
+	start := time.Now()
+	resp, err := a.model.Complete(ctx, "rules/"+r.Name, Prompt(r, ev))
+	c := audit.Call{Rule: r.Name, RuleText: r.Text, Response: resp, Millis: time.Since(start).Milliseconds()}
+	if m, ok := a.model.(interface{ ID() string }); ok {
+		c.Model = m.ID()
+	}
+	if err != nil {
+		c.Error = err.Error()
+	}
+	core.RecordCall(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	found := Parse(resp)
+	for i := range found {
+		found[i].Rule = r.Name + "/" + found[i].Rule
+	}
+	return found, nil
+}
+
+// Rules returns every rule file that could apply somewhere in this scope chain.
+func (a *Advisor) Rules() []Rule { return Load(a.root, ruleDirs(a.root, a.cfg)) }
+
 // Review checks the diff against each applicable rule file in parallel.
 func (a *Advisor) Review(ctx context.Context, ev core.Event) ([]core.Finding, error) {
 	if ev.Type != core.EventFileChanged || len(ev.Added) == 0 {
 		return nil, nil
 	}
 	var applicable []Rule
-	for _, r := range Load(a.root, ruleDirs(a.root, a.cfg)) {
+	for _, r := range a.Rules() {
 		if glob.Any(r.Paths, ev.File) {
 			applicable = append(applicable, r)
 		}
 	}
 	if n := a.cfg.Rules.MaxRulesPerEvent; n > 0 && len(applicable) > n {
+		for _, r := range applicable[n:] {
+			core.RecordCall(ctx, audit.Call{Rule: r.Name, Error: fmt.Sprintf("skipped: more than max_rules_per_event (%d) rules apply", n)})
+		}
 		applicable = applicable[:n]
 	}
 	var (
@@ -173,7 +204,7 @@ func (a *Advisor) Review(ctx context.Context, ev core.Event) ([]core.Finding, er
 		wg.Add(1)
 		go func(r Rule) {
 			defer wg.Done()
-			resp, err := a.model.Complete(ctx, "rules/"+r.Name, Prompt(r, ev))
+			found, err := a.Check(ctx, r, ev)
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
@@ -184,8 +215,7 @@ func (a *Advisor) Review(ctx context.Context, ev core.Event) ([]core.Finding, er
 			if enf == "" {
 				enf = a.cfg.Rules.DefaultEnforcement
 			}
-			for _, f := range Parse(resp) {
-				f.Rule = r.Name + "/" + f.Rule
+			for _, f := range found {
 				f.Enforcement = enf
 				out = append(out, f)
 			}

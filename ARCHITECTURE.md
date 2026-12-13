@@ -175,6 +175,18 @@ What the integrity check covers:
 
 Locking the full dependency tree for npm and PyPI is future work.
 
+## Audit trail
+
+`internal/audit` appends JSON Lines to `~/.skill-issue/audit/<day>.jsonl`. The engine writes five record types:
+`event` (an edit, task or question), `review` (one advisor's run, with each model call's raw response),
+`finding` (kept, or dropped and why), `delivery` (the exact text shown) and `outcome`. `Stories` joins them by id.
+
+- The exact rule text is stored once per version, in `audit/rules/<hash>.md`, and reviews refer to it.
+- Outcomes are observed, not inferred: an edit that removes a delivered finding's line is linked to it. A
+  change made outside the edit tools is found at Stop and stored as a diff.
+- Recording never changes what the agent is told. If it fails, the log says so once and the session carries on.
+- Labels carry their own copy of the diff, so eval cases outlive the daily files.
+
 ## Roadmap
 
 - **v0.2 (done):** MCP advisors, `pkg/advisorsdk`, advice kinds, `task_started`

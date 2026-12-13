@@ -2,7 +2,10 @@ package core
 
 import (
 	"context"
+	"sync"
 	"time"
+
+	"github.com/Kizl/skill-issue/internal/audit"
 )
 
 // Event types an advisor can subscribe to.
@@ -32,6 +35,7 @@ const (
 
 // Event is what the core sends to advisors. Advisors never see the harness.
 type Event struct {
+	ID       string      `json:"-"` // audit id
 	Type     string      `json:"type"`
 	Project  string      `json:"project"` // absolute repo root
 	Session  string      `json:"session"`
@@ -65,6 +69,9 @@ type Finding struct {
 	Enforcement string    `json:"enforcement"`
 	State       string    `json:"state"`
 	Created     time.Time `json:"created"`
+	AuditID     string    `json:"audit_id,omitempty"`
+
+	outcome string // last outcome written to the audit log
 }
 
 // Finding states.
@@ -75,6 +82,22 @@ const (
 	StateOverridden = "overridden" // agent marked the line `skill-issue: allow <rule>`
 	StateStale      = "stale"      // resolved before it was ever delivered
 )
+
+type callsKey struct{}
+
+type calls struct {
+	mu  sync.Mutex
+	all []audit.Call
+}
+
+// RecordCall adds a model call to the audit record of the review ctx belongs to.
+func RecordCall(ctx context.Context, c audit.Call) {
+	if cs, ok := ctx.Value(callsKey{}).(*calls); ok {
+		cs.mu.Lock()
+		cs.all = append(cs.all, c)
+		cs.mu.Unlock()
+	}
+}
 
 // Advisor judges events and returns findings. Implementations must be safe for
 // concurrent use and should return quickly (nil) for events they don't care about.

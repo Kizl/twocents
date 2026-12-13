@@ -40,6 +40,9 @@ func New(cfg core.ModelConfig) Model {
 // CLI runs a command with the prompt on stdin and returns stdout.
 type CLI struct{ Command string }
 
+// ID names the model for the audit log.
+func (c *CLI) ID() string { return c.Command }
+
 func (c *CLI) Complete(ctx context.Context, advisor, prompt string) (string, error) {
 	args := SplitCommand(c.Command)
 	if len(args) == 0 {
@@ -53,7 +56,11 @@ func (c *CLI) Complete(ctx context.Context, advisor, prompt string) (string, err
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("%s: %v: %s", args[0], err, trim(errb.String(), 300))
+		why := errb.String()
+		if strings.TrimSpace(why) == "" { // claude -p reports its own errors on stdout
+			why = out.String()
+		}
+		return "", fmt.Errorf("%s: %v: %s", args[0], err, trim(why, 300))
 	}
 	return out.String(), nil
 }
@@ -81,6 +88,9 @@ func newAnthropic(cfg core.ModelConfig) *Anthropic {
 		Client: &http.Client{Timeout: time.Duration(cfg.TimeoutSeconds) * time.Second},
 	}
 }
+
+// ID names the model for the audit log.
+func (a *Anthropic) ID() string { return a.Name }
 
 func (a *Anthropic) Complete(ctx context.Context, advisor, prompt string) (string, error) {
 	body, _ := json.Marshal(map[string]any{

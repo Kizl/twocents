@@ -24,6 +24,7 @@ import (
 	"github.com/Kizl/skill-issue/internal/advisor/external"
 	"github.com/Kizl/skill-issue/internal/advisor/rules"
 	"github.com/Kizl/skill-issue/internal/agentmcp"
+	"github.com/Kizl/skill-issue/internal/audit"
 	"github.com/Kizl/skill-issue/internal/connect"
 	"github.com/Kizl/skill-issue/internal/core"
 	"github.com/Kizl/skill-issue/internal/hookshim"
@@ -58,6 +59,10 @@ func main() {
 		initCmd(args)
 	case "status":
 		status()
+	case "audit":
+		auditCmd(args)
+	case "eval":
+		evalCmd(args)
 	case "add", "install", "outdated", "update", "list", "remove":
 		packageCmd(os.Args[1], args)
 	case "version", "--version":
@@ -72,6 +77,8 @@ func usage() {
   skill-issue connect claude [--user] [--remove] [dir]
   skill-issue init [dir]
   skill-issue status
+  skill-issue audit [list|edits|show|stats|label|miss|export]   what advisors saw, said and changed
+  skill-issue eval <cases.jsonl> [--n N] [--rule NAME]          replay labelled cases against the current rules
   skill-issue add <registry-name> [--name N] [--version V] [--update pin|patch|minor|latest] [--share prompt] [--registry URL]
   skill-issue install                     install the advisors pinned in .skill-issue/advisors.lock
   skill-issue list | outdated
@@ -118,6 +125,9 @@ func (f factory) External(root, name string, ac core.AdvisorConfig, scopeDir str
 func serve() {
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 	s := &server.Server{Engine: core.NewEngine(factory{logger}, logger), Log: logger}
+	if cfg, _ := core.LoadConfigChain([]string{core.Home()}); !cfg.Audit.Disabled {
+		s.Engine.Audit = audit.Open(audit.Dir(core.Home()), cfg.Audit.KeepDays, logger)
+	}
 	idle := 30 * time.Minute
 	if v, err := time.ParseDuration(os.Getenv("SKILL_ISSUE_IDLE_TIMEOUT")); err == nil {
 		idle = v
