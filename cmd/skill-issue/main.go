@@ -45,7 +45,7 @@ func main() {
 		if len(args) != 2 {
 			usage()
 		}
-		hookshim.Run(args[0], args[1], os.Stdin, os.Stdout, os.Stderr)
+		os.Exit(hookshim.Run(args[0], args[1], os.Stdin, os.Stdout, os.Stderr))
 	case "serve":
 		serve()
 	case "mcp":

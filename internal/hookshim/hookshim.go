@@ -21,17 +21,19 @@ import (
 )
 
 // Timeouts per event; Stop may wait for in-flight reviews.
-var timeouts = map[string]time.Duration{"pre-tool-use": 3 * time.Second, "post-tool-use": 8 * time.Second, "user-prompt-submit": 8 * time.Second, "stop": 115 * time.Second}
+var timeouts = map[string]time.Duration{"pre-tool-use": 3 * time.Second, "post-tool-use": 8 * time.Second, "user-prompt-submit": 8 * time.Second, "stop": 115 * time.Second,
+	"stop-required": 115 * time.Second, "stop-rest": 115 * time.Second}
 
-// Run handles `skill-issue hook <dialect> <event>`. Errors go to stderr; the exit
-// code is always 0 so the harness never treats skill-issue as a failed hook.
-func Run(dialect, event string, stdin io.Reader, stdout, stderr io.Writer) {
+// Run handles `skill-issue hook <dialect> <event>`. It returns the exit
+// code: 0 even on errors, so the harness never treats skill-issue as a failed
+// hook, or 2 from a background hook to wake the agent with what's on stderr.
+func Run(dialect, event string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if os.Getenv("SKILL_ISSUE_DISABLE") == "1" || os.Getenv("SKILL_ISSUE_MODE") == "proxy" {
-		return // inside an advisor's own model call, or the proxy is handling this session
+		return 0 // inside an advisor's own model call, or the proxy is handling this session
 	}
 	payload, err := io.ReadAll(io.LimitReader(stdin, 8<<20))
 	if err != nil || !json.Valid(payload) {
-		return
+		return 0
 	}
 	body, _ := json.Marshal(server.HookRequest{ProjectDir: os.Getenv("CLAUDE_PROJECT_DIR"), Payload: payload})
 	sock := server.SocketPath()
@@ -51,7 +53,7 @@ func Run(dialect, event string, stdin io.Reader, stdout, stderr io.Writer) {
 		// Server not running: start it, then retry briefly so this edit isn't lost.
 		if startErr := startServer(); startErr != nil {
 			fmt.Fprintf(stderr, "skill-issue: could not start server: %v\n", startErr)
-			return
+			return 0
 		}
 		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 			if resp, err = client.Post(url, "application/json", bytes.NewReader(body)); err == nil {
@@ -60,17 +62,22 @@ func Run(dialect, event string, stdin io.Reader, stdout, stderr io.Writer) {
 		}
 		if err != nil {
 			fmt.Fprintf(stderr, "skill-issue: server unavailable: %v\n", err)
-			return
+			return 0
 		}
 	}
 	defer resp.Body.Close()
 	var hr server.HookResponse
 	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&hr) != nil {
-		return
+		return 0
 	}
 	if hr.Stdout != "" {
 		fmt.Fprintln(stdout, hr.Stdout)
 	}
+	if hr.Wake != "" {
+		fmt.Fprintln(stderr, hr.Wake)
+		return 2
+	}
+	return 0
 }
 
 // Post sends a JSON body to the local server, starting it if needed, and

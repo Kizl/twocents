@@ -21,7 +21,8 @@ func TestClaudeIdempotentAndPreserving(t *testing.T) {
 	}
 	b, _ := os.ReadFile(p)
 	s := string(b)
-	if strings.Count(s, "hook claude post-tool-use") != 1 || strings.Count(s, "hook claude stop") != 1 ||
+	if strings.Count(s, "hook claude post-tool-use") != 1 || strings.Count(s, "hook claude stop-required") != 1 ||
+		strings.Count(s, "hook claude stop-rest") != 1 || strings.Count(s, `"asyncRewake": true`) != 1 ||
 		strings.Count(s, "hook claude user-prompt-submit") != 1 || strings.Count(s, "hook claude pre-tool-use") != 1 {
 		t.Fatalf("not idempotent:\n%s", s)
 	}

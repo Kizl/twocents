@@ -451,3 +451,8 @@ func EventsFromSchema(schema map[string]any) []string {
 	collect(typ, 0)
 	return out
 }
+
+// Holds reports whether the user made this advisor's violations required.
+func (a *Advisor) Holds(ev core.Event) bool {
+	return ev.Type == core.EventFileChanged && a.cfg.Enforcement == core.Required
+}

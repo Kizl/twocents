@@ -180,17 +180,42 @@ func (a *Advisor) Check(ctx context.Context, r Rule, ev core.Event) ([]core.Find
 // Rules returns every rule file that could apply somewhere in this scope chain.
 func (a *Advisor) Rules() []Rule { return Load(a.root, ruleDirs(a.root, a.cfg)) }
 
+func (a *Advisor) applicable(ev core.Event) []Rule {
+	var out []Rule
+	for _, r := range a.Rules() {
+		if glob.Any(r.Paths, ev.File) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func (a *Advisor) enforcement(r Rule) string {
+	if r.Enforcement != "" {
+		return r.Enforcement
+	}
+	return a.cfg.Rules.DefaultEnforcement
+}
+
+// Holds reports whether a required rule applies to this edit.
+func (a *Advisor) Holds(ev core.Event) bool {
+	if ev.Type != core.EventFileChanged || len(ev.Added) == 0 {
+		return false
+	}
+	for _, r := range a.applicable(ev) {
+		if a.enforcement(r) == core.Required {
+			return true
+		}
+	}
+	return false
+}
+
 // Review checks the diff against each applicable rule file in parallel.
 func (a *Advisor) Review(ctx context.Context, ev core.Event) ([]core.Finding, error) {
 	if ev.Type != core.EventFileChanged || len(ev.Added) == 0 {
 		return nil, nil
 	}
-	var applicable []Rule
-	for _, r := range a.Rules() {
-		if glob.Any(r.Paths, ev.File) {
-			applicable = append(applicable, r)
-		}
-	}
+	applicable := a.applicable(ev)
 	if n := a.cfg.Rules.MaxRulesPerEvent; n > 0 && len(applicable) > n {
 		for _, r := range applicable[n:] {
 			core.RecordCall(ctx, audit.Call{Rule: r.Name, Error: fmt.Sprintf("skipped: more than max_rules_per_event (%d) rules apply", n)})
@@ -214,13 +239,11 @@ func (a *Advisor) Review(ctx context.Context, ev core.Event) ([]core.Finding, er
 				errs = append(errs, fmt.Sprintf("%s: %v", r.Name, err))
 				return
 			}
-			enf := r.Enforcement
-			if enf == "" {
-				enf = a.cfg.Rules.DefaultEnforcement
+			for i := range found {
+				found[i].Enforcement = a.enforcement(r)
 			}
-			for _, f := range found {
-				f.Enforcement = enf
-				out = append(out, f)
+			if !core.Report(ctx, found) {
+				out = append(out, found...)
 			}
 		}(r)
 	}

@@ -38,7 +38,7 @@ func Stories(recs []Record, labels []Label) []*Story {
 			reviews[r.Event+"/"+r.Advisor] = r
 		case TFinding:
 			if r.Decision == Kept {
-				s := &Story{Finding: r, Event: events[r.Event], Review: reviews[r.Event+"/"+r.Advisor], Edits: map[string]Record{}}
+				s := &Story{Finding: r, Event: events[r.Event], Edits: map[string]Record{}}
 				byID[r.Finding] = s
 				out = append(out, s)
 			}
@@ -56,6 +56,9 @@ func Stories(recs []Record, labels []Label) []*Story {
 				}
 			}
 		}
+	}
+	for _, s := range out { // a finding can be recorded before its review has ended
+		s.Review = reviews[s.Finding.Event+"/"+s.Finding.Advisor]
 	}
 	for i := range labels {
 		if s := byID[labels[i].Finding]; s != nil {

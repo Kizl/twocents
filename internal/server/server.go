@@ -4,6 +4,8 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,6 +38,7 @@ type HookRequest struct {
 // HookResponse is printed verbatim by the shim to the harness.
 type HookResponse struct {
 	Stdout string `json:"stdout"`
+	Wake   string `json:"wake,omitempty"` // background hooks only: text to wake the agent with
 }
 
 // Server wraps an engine with HTTP handlers.
@@ -114,6 +117,13 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 		text = s.Engine.Deliver(root, p.SessionID)
 	case "stop":
 		text = s.Engine.Stop(root, p.SessionID, p.StopHookActive)
+	case "stop-required":
+		text = s.Engine.StopRequired(root, p.SessionID, p.StopHookActive, stopKey(req.Payload))
+	case "stop-rest":
+		resp := HookResponse{Wake: s.Engine.StopRest(root, p.SessionID, stopKey(req.Payload))}
+		w.Header().Set("content-type", "application/json")
+		json.NewEncoder(w).Encode(resp)
+		return
 	case "user-prompt-submit":
 		// Plain stdout from UserPromptSubmit is added to the agent's context.
 		resp := HookResponse{Stdout: s.Engine.TaskStarted(root, p.Cwd, p.SessionID, p.Prompt)}
@@ -131,6 +141,13 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("content-type", "application/json")
 	json.NewEncoder(w).Encode(resp)
+}
+
+// stopKey pairs the two Stop hooks, which the harness starts at the same time
+// with the same input.
+func stopKey(payload []byte) string {
+	h := sha256.Sum256(payload)
+	return hex.EncodeToString(h[:])
 }
 
 // AgentRequest is a call from the driving agent's MCP tools.

@@ -594,6 +594,8 @@ func viaText(via string) string {
 	switch via {
 	case "stop":
 		return "when it tried to finish"
+	case "wake":
+		return "woken after it had finished"
 	case "prompt":
 		return "before it started"
 	case "consult":

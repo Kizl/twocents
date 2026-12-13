@@ -54,21 +54,28 @@ func Claude(settingsPath, exe string, remove bool) error {
 	}
 	if !remove {
 		q := shellQuote(exe)
-		add := func(event, matcher, sub string, timeout int) {
-			g := map[string]any{"hooks": []any{map[string]any{
-				"type": "command", "command": q + marker + sub, "timeout": timeout,
-			}}}
+		add := func(event, matcher, sub string, timeout int, background bool) {
+			h := map[string]any{"type": "command", "command": q + marker + sub, "timeout": timeout}
+			if background {
+				h["asyncRewake"] = true
+			}
+			g := map[string]any{"hooks": []any{h}}
 			if matcher != "" {
 				g["matcher"] = matcher
 			}
 			list, _ := hooks[event].([]any)
 			hooks[event] = append(list, g)
 		}
-		add("UserPromptSubmit", "", "user-prompt-submit", 10)
+		add("UserPromptSubmit", "", "user-prompt-submit", 10, false)
 		// Only for our own MCP tools: lets their calls be routed to the right session.
-		add("PreToolUse", "mcp__skill-issue__.*", "pre-tool-use", 5)
-		add("PostToolUse", "*", "post-tool-use", 10)
-		add("Stop", "", "stop", 120)
+		add("PreToolUse", "mcp__skill-issue__.*", "pre-tool-use", 5, false)
+		add("PostToolUse", "*", "post-tool-use", 10, false)
+		// The agent waits for required rules. The other reviews finish in the
+		// background and wake it only if they found something. Where background
+		// hooks aren't supported (claude -p, older versions), both run as normal
+		// hooks, so the agent waits for everything.
+		add("Stop", "", "stop-required", 120, false)
+		add("Stop", "", "stop-rest", 120, true)
 	}
 	if len(hooks) > 0 {
 		data["hooks"] = hooks

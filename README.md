@@ -25,7 +25,8 @@ with skill-issue:
 agent edits app.py ──▶ skill-issue (local server) ──▶ advisors review the diff in parallel
         │                                                   │
 next tool call ◀── "[skill-issue] 1 issue: app.py:17 ..." ◀── findings that survive filtering
-agent tries to finish ◀── blocked until required findings are fixed or overridden
+agent finishes first ◀── woken only if a review still running finds something
+required rules       ◀── the agent waits for these, and must fix or override what they find
 ```
 
 ## Quick start (Claude Code / Cursor)
@@ -34,7 +35,7 @@ agent tries to finish ◀── blocked until required findings are fixed or ove
 go install github.com/Kizl/skill-issue/cmd/skill-issue@latest
 cd your-repo
 skill-issue init              # creates .skill-issue/rules/example.md
-skill-issue connect claude    # adds four hook entries to .claude/settings.json
+skill-issue connect claude    # adds five hook entries to .claude/settings.json
 ```
 
 That's it. The server starts itself on the first hook call and exits when idle.
@@ -71,6 +72,24 @@ A finding is delivered only if:
 - it fits the **attention budget** (5 per tool call, required findings first)
 
 Messages explain themselves, so you don't need to change AGENTS.md or CLAUDE.md.
+
+## When the agent waits
+
+By default it doesn't. Reviews run in the background while the agent works:
+
+| | What happens |
+|---|---|
+| The agent is still working | a finding arrives with its next tool call, as soon as that rule's check is done |
+| The agent finished first | the turn ends at once. If a review then finds something, the agent is woken to deal with it; if not, nothing happens |
+| You've already sent the next message | findings arrive with that message or the next tool call |
+| A `required` rule applies to an edit | the agent can't finish until that review is in, for up to `stop_wait_seconds` |
+
+So `enforcement: required` is also the choice between "check before you finish" and "steer me along the way".
+
+After three wakes without a message from you, later findings wait for your next one, so an unattended agent
+and a reviewer can't go back and forth forever. `claude -p "..."` exits when it's done and can't be woken, so
+there the agent waits for every review. If you connected a repo before this behaviour existed, run
+`skill-issue connect claude` again.
 
 ## Disagreeing is allowed, silently ignoring a finding is not
 

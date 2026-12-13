@@ -24,7 +24,7 @@ harness ──▶ adapter ──▶ core engine ──▶ advisors
 
 | Component | Package | Responsibility |
 |---|---|---|
-| Hook shim | `internal/hookshim` | `skill-issue hook claude <event>`: forwards stdin to the server, prints the reply, auto-starts the server, always exits 0 |
+| Hook shim | `internal/hookshim` | `skill-issue hook claude <event>`: forwards stdin to the server, prints the reply, auto-starts the server, exits 0 even on errors (2 only to wake the agent) |
 | Server | `internal/server` | unix socket (0600, one per user), one flock'd instance, idle exit, adapter routes |
 | Engine | `internal/core` | diffs against snapshots or git HEAD; event dispatch; filtering; dedupe; finding lifecycle; delivery budget; Stop logic |
 | Rules advisor | `internal/advisor/rules` | reads rule files on every event; one model call per applicable rule file, in parallel |
@@ -41,10 +41,21 @@ harness ──▶ adapter ──▶ core engine ──▶ advisors
    The shim prints `{"decision":"block","reason":...}`, which Claude Code shows to the agent.
 3. **PreToolUse(skill-issue's MCP tools only)**: the engine records which session the
    tool-use ID belongs to, so the MCP call that follows is routed to it. Never blocks.
-4. **Stop**: the engine waits up to `stop_wait_seconds` for reviews still running, then
-   blocks the stop if there are new findings, or required findings that are still open.
-   When the stop hook is already active, only new findings can block again, so it
-   can't loop.
+4. **Stop** runs two hooks at once, paired by a hash of their identical input:
+   - `stop-required` waits up to `stop_wait_seconds` for reviews that may find a required
+     violation (`Holder`), then blocks the stop if findings are already in, or required
+     ones are still open. When the stop hook is already active, or the turn was started by
+     a wake, only new findings can block again, so it can't loop.
+   - `stop-rest` is an `asyncRewake` hook: it waits in the background for the other reviews
+     and exits 2 to wake the agent if they found something. It stands down if the stop was
+     blocked or the agent is working again, and after 3 wakes without a user message.
+     `claude -p` runs `asyncRewake` hooks in the foreground, so there it simply waits. That is
+     also why it's on Stop and not on every edit.
+
+   The older `stop` event, which waits for every review, still works for other harnesses.
+
+Advisors can hand over findings before their review ends (`core.Report`). The rules advisor
+does so per rule file, so a slow rule doesn't delay the others.
 
 ## Finding lifecycle
 

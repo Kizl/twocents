@@ -91,8 +91,24 @@ type scopeSet struct {
 type session struct {
 	id       string
 	findings map[string]*Finding // by ID; also serves as session-scoped dedupe
-	inflight int
+	inflight int                 // reviews running
+	holding  int                 // of those, the ones the agent must wait for before it stops
+
+	turn  int  // bumped whenever the agent is seen working
+	wakes int  // background wakes since the user last spoke
+	woken bool // the current turn was started by a wake
+	// The last Stop, decided by StopRequired and read by StopRest.
+	stopKey     string
+	stopBlocked bool
+	stopTurn    int
 }
+
+// active notes that the agent is working, so a background wait can stand down.
+func (s *session) active() { s.turn++ }
+
+// maxWakes stops a reviewer and an unattended agent from going back and forth
+// forever. Anything found after that waits for the user's next message.
+const maxWakes = 3
 
 // NewEngine creates an engine. logger may be nil.
 func NewEngine(factory AdvisorFactory, logger *log.Logger) *Engine {
@@ -286,6 +302,11 @@ func (e *Engine) FileChanged(root, sessionID, path string) {
 func (e *Engine) TaskStarted(root, cwd, sessionID, prompt string) string {
 	p := e.project(root)
 	sc := e.scope(p, dirIn(root, cwd))
+	e.mu.Lock()
+	s := p.session(sessionID)
+	s.active()
+	s.wakes, s.woken = 0, false
+	e.mu.Unlock()
 	ev := Event{Type: EventTaskStarted, Project: root, Session: sessionID, Prompt: prompt}
 	done := make(chan struct{})
 	n := e.dispatchNotify(p, sc, sessionID, ev, done)
@@ -383,6 +404,11 @@ func (e *Engine) dispatchNotify(p *project, sc *scopeSet, sessionID string, ev E
 		}
 	}
 	s.inflight += len(targets)
+	for _, a := range targets {
+		if holds(a, ev) {
+			s.holding++
+		}
+	}
 	if ev.ID == "" {
 		ev.ID = audit.NewID()
 	}
@@ -414,13 +440,22 @@ func subscribed(a Advisor, ev string) bool {
 	return false
 }
 
+func holds(a Advisor, ev Event) bool {
+	h, ok := a.(Holder)
+	return ok && h.Holds(ev)
+}
+
 func (e *Engine) run(p *project, sc *scopeSet, s *session, a Advisor, ev Event) {
+	held := holds(a, ev)
 	defer func() {
 		if r := recover(); r != nil {
 			e.logger.Printf("advisor %s panicked: %v", a.Name(), r)
 		}
 		e.mu.Lock()
 		s.inflight--
+		if held {
+			s.holding--
+		}
 		e.mu.Unlock()
 	}()
 	sc.sem <- struct{}{}
@@ -428,6 +463,8 @@ func (e *Engine) run(p *project, sc *scopeSet, s *session, a Advisor, ev Event) 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(sc.cfg.Model.TimeoutSeconds+30)*time.Second)
 	defer cancel()
 	ctx, modelCalls := WithCalls(ctx)
+	accept := func(found []Finding) { e.accept(p, sc, s, a, ev, found) }
+	ctx = context.WithValue(ctx, reportKey{}, accept)
 	start := time.Now()
 	found, err := a.Review(ctx, ev)
 	rec := audit.Record{Type: audit.TReview, Project: p.root, Session: ev.Session, Event: ev.ID, File: ev.File,
@@ -440,6 +477,11 @@ func (e *Engine) run(p *project, sc *scopeSet, s *session, a Advisor, ev Event) 
 		e.logger.Printf("advisor %s on %s: %v", a.Name(), ev.File, err)
 		return
 	}
+	accept(found)
+}
+
+// accept filters findings from a review and queues the ones worth telling the agent.
+func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Event, found []Finding) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, f := range found {
@@ -624,6 +666,7 @@ func (e *Engine) deliver(root, sessionID, via string) string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	s := p.session(sessionID)
+	s.active()
 	items := e.collectPending(p, s)
 	if len(items) > budget {
 		items = items[:budget]
@@ -688,11 +731,69 @@ func rank(f *Finding) int {
 // the agent stop. stopActive is true when the agent is already continuing
 // because of a previous Stop block; then only new findings can block again.
 func (e *Engine) Stop(root, sessionID string, stopActive bool) string {
+	return e.stop(root, sessionID, stopActive, "", func(s *session) int { return s.inflight })
+}
+
+// StopRequired is Stop for a harness that also runs StopRest in the background:
+// it waits only for reviews that may find a required violation. Findings that
+// are already in are still delivered, since the agent hasn't left yet. key
+// identifies this stop to StopRest.
+func (e *Engine) StopRequired(root, sessionID string, stopActive bool, key string) string {
+	return e.stop(root, sessionID, stopActive, key, func(s *session) int { return s.holding })
+}
+
+// StopRest waits, in the background, for the reviews StopRequired didn't wait
+// for. It returns text to wake the agent with, or "" if there is nothing to say
+// or the agent is already working again and will hear it with its next tool call.
+func (e *Engine) StopRest(root, sessionID, key string) string {
+	p := e.project(root)
+	deadline := time.Now().Add(time.Duration(e.scope(p, root).cfg.StopWaitSeconds) * time.Second)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s := p.session(sessionID)
+	for {
+		if decided := s.stopKey == key; decided && (s.stopBlocked || s.turn != s.stopTurn) {
+			return ""
+		} else if decided && s.inflight == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			e.logger.Printf("background wait: %d review(s) still running; not waiting longer", s.inflight)
+			if s.stopKey != key {
+				return ""
+			}
+			break
+		}
+		e.mu.Unlock()
+		time.Sleep(100 * time.Millisecond)
+		e.mu.Lock()
+	}
+	if s.wakes >= maxWakes {
+		e.logger.Printf("not waking the agent again: %d wakes since the user's last message", s.wakes)
+		return ""
+	}
+	items := e.collectPending(p, s)
+	if len(items) == 0 {
+		return ""
+	}
+	for _, f := range items {
+		f.State = StateDelivered
+	}
+	s.active()
+	s.wakes++
+	s.woken = true
+	e.logger.Printf("waking the agent with %d finding(s)", len(items))
+	text := Format(items, nil)
+	e.auditDelivery(p, s, "wake", text, items)
+	return text
+}
+
+func (e *Engine) stop(root, sessionID string, stopActive bool, key string, running func(*session) int) string {
 	p := e.project(root)
 	deadline := time.Now().Add(time.Duration(e.scope(p, root).cfg.StopWaitSeconds) * time.Second)
 	for {
 		e.mu.Lock()
-		n := p.session(sessionID).inflight
+		n := running(p.session(sessionID))
 		e.mu.Unlock()
 		if n == 0 || time.Now().After(deadline) {
 			if n > 0 {
@@ -706,6 +807,7 @@ func (e *Engine) Stop(root, sessionID string, stopActive bool) string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	s := p.session(sessionID)
+	stopActive = stopActive || s.woken // a woken turn already had its one reminder
 	pending := e.collectPending(p, s)
 	var unresolved []*Finding
 	for _, f := range s.findings {
@@ -730,7 +832,8 @@ func (e *Engine) Stop(root, sessionID string, stopActive bool) string {
 	for _, f := range pending {
 		f.State = StateDelivered
 	}
-	if len(pending)+len(unresolved) == 0 {
+	s.stopKey, s.stopTurn, s.stopBlocked = key, s.turn, len(pending)+len(unresolved) > 0
+	if !s.stopBlocked {
 		return ""
 	}
 	e.logger.Printf("stop blocked: %d new, %d unresolved required", len(pending), len(unresolved))

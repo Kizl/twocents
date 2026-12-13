@@ -109,6 +109,25 @@ func WithCalls(ctx context.Context) (context.Context, func() []audit.Call) {
 	}
 }
 
+type reportKey struct{}
+
+// Report hands over findings before the review is finished, so one slow check
+// doesn't delay the others. It returns false when nobody is listening; the
+// advisor must then return them from Review instead.
+func Report(ctx context.Context, found []Finding) bool {
+	accept, ok := ctx.Value(reportKey{}).(func([]Finding))
+	if ok && len(found) > 0 {
+		accept(found)
+	}
+	return ok
+}
+
+// Holder is implemented by advisors that can tell whether reviewing ev may find
+// a required violation. The agent waits for those reviews before it stops.
+type Holder interface {
+	Holds(ev Event) bool
+}
+
 // Advisor judges events and returns findings. Implementations must be safe for
 // concurrent use and should return quickly (nil) for events they don't care about.
 type Advisor interface {
