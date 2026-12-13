@@ -1,0 +1,108 @@
+"""Shared helpers: isolated repos, isolated skill-issue servers, hook and Claude runs."""
+import json, os, signal, subprocess, tempfile, time, uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+BIN = Path(os.environ.get("SKILL_ISSUE_BIN", ROOT / "bin" / "skill-issue"))  # override to compare builds
+SHIFT = ROOT / "bin" / "skill-issue-pattern-shift"
+TOOLS = "Read,Edit,Write,Bash,mcp__skill-issue__consult,mcp__skill-issue__share_context"
+
+
+def sh(args, cwd, env=None, **kw):
+    return subprocess.run([str(a) for a in args], cwd=cwd, env=env, capture_output=True, text=True, **kw)
+
+
+class Box:
+    """One throwaway repo plus its own skill-issue home (socket, server, log)."""
+
+    def __init__(self, out):
+        # Neutral random names: the path must not tell the agent what is being tested.
+        self.dir = Path(out).resolve() / uuid.uuid4().hex[:6]
+        self.repo, self.home = self.dir / "svc", self.dir / "h"
+        self.repo.mkdir(parents=True)
+        self.home.mkdir()
+        assert len(str(self.home / "skill-issue.sock")) < 100, "unix socket path too long; use a shorter --out"
+        self.env = dict(os.environ, SKILL_ISSUE_HOME=str(self.home))
+        self.env.pop("CLAUDECODE", None)
+
+    def write(self, rel, text):
+        p = self.repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+
+    def commit(self):
+        for a in (["init", "-q"], ["add", "-A"],
+                  ["-c", "user.name=dev", "-c", "user.email=dev@example.com", "commit", "-qm", "init"]):
+            r = sh(["git", *a], self.repo)
+            assert r.returncode == 0, r.stderr
+
+    def connect(self, config):
+        self.write(".skill-issue/config.json", json.dumps(config, indent=1))
+        r = sh([BIN, "connect", "claude", "."], self.repo, self.env)
+        assert r.returncode == 0, r.stderr
+
+    def claude(self, prompt, name, model, *extra, timeout=600):
+        args = ["claude", "-p", prompt, "--model", model, "--permission-mode", "acceptEdits",
+                "--allowedTools", TOOLS, "--output-format", "stream-json", "--verbose", "--strict-mcp-config", *extra]
+        if (self.repo / ".mcp.json").exists():
+            args += ["--mcp-config", ".mcp.json"]
+        r = sh(args, self.repo, self.env, stdin=subprocess.DEVNULL, timeout=timeout)
+        (self.dir / f"{name}.jsonl").write_text(r.stdout)
+        ev = [json.loads(l) for l in r.stdout.splitlines() if l.startswith("{")]
+        res = next((e for e in ev if e.get("type") == "result"), {})
+        return ev, res
+
+    def hook(self, event, session="s1", **payload):
+        t = time.time()
+        body = dict(session_id=session, cwd=str(self.repo), **payload)
+        r = sh([BIN, "hook", "claude", event], self.repo, dict(self.env, CLAUDE_PROJECT_DIR=str(self.repo)),
+               input=json.dumps(body), timeout=130)
+        out = r.stdout.strip()
+        if out.startswith("{"):
+            out = json.loads(out).get("reason", "")
+        return out, r.returncode, time.time() - t
+
+    def edit(self, rel, text, session="s1"):
+        self.write(rel, text)
+        return self.hook("post-tool-use", session, tool_name="Write", tool_input={"file_path": str(self.repo / rel)})
+
+    def tool(self, session="s1"):
+        return self.hook("post-tool-use", session, tool_name="Read", tool_input={})
+
+    def status(self):
+        r = sh([BIN, "status"], self.repo, self.env)
+        try:
+            return json.loads(r.stdout)
+        except ValueError:
+            return {}
+
+    def findings(self, session=None):
+        out = []
+        for ss in (self.status().get("projects") or {}).values():
+            for sid, fs in ss.items():
+                if session in (None, sid):
+                    out += fs
+        return out
+
+    def settle(self, timeout=120):
+        end = time.time() + timeout
+        while time.time() < end and self.status().get("inflight"):
+            time.sleep(0.1)
+
+    def log(self):
+        p = self.home / "skill-issue.log"
+        return p.read_text() if p.exists() else ""
+
+    def close(self):
+        """Stop only the server this box started."""
+        pid = self.status().get("pid")
+        if pid:
+            os.kill(pid, signal.SIGTERM)
+
+
+def tool_uses(events):
+    for e in events:
+        if e.get("type") == "assistant":
+            for c in e["message"].get("content", []):
+                if c.get("type") == "tool_use":
+                    yield c["name"], c["input"]
