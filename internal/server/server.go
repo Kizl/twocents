@@ -148,12 +148,31 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(resp)
 }
 
-// isNotice reports whether a prompt is Claude Code saying that background work
-// finished. It comes through the same hook as the user's messages, but it is not
-// a task: advisors shouldn't review it, and it doesn't renew the wake limit.
+// Blocks the harness writes itself. It sends them through the same hook as the
+// user's messages: finished background work, our own wake-ups, notes on other
+// sessions and on pull requests.
+var noticeTags = []string{"task-notification", "system-reminder", "side-sessions-event", "ci-monitor-event"}
+
+// isNotice reports whether a prompt holds nothing but those blocks. Such a prompt
+// is not a task: advisors shouldn't review it, and it doesn't renew the wake limit.
 func isNotice(prompt string) bool {
-	p := strings.TrimSpace(prompt)
-	return strings.HasPrefix(p, "<task-notification>") && strings.HasSuffix(p, "</task-notification>")
+	rest := strings.TrimSpace(prompt)
+	if rest == "" {
+		return false
+	}
+next:
+	for rest != "" {
+		for _, tag := range noticeTags {
+			if after, ok := strings.CutPrefix(rest, "<"+tag+">"); ok {
+				if _, after, ok = strings.Cut(after, "</"+tag+">"); ok {
+					rest = strings.TrimSpace(after)
+					continue next
+				}
+			}
+		}
+		return false
+	}
+	return true
 }
 
 // stopKey pairs the two Stop hooks, which the harness starts at the same time

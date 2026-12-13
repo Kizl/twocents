@@ -45,8 +45,8 @@ const (
 // Advice kinds.
 const (
 	Violation  = "violation"  // Evidence must be an added line, copied exactly
-	Suggestion = "suggestion" // Ref must be a repo-relative file that exists
-	Context    = "context"    // Ref must be a repo-relative file that exists
+	Suggestion = "suggestion" // Ref must be a repo-relative file that exists, or an https link
+	Context    = "context"    // Ref must be a repo-relative file that exists, or an https link
 	Answer     = "answer"     // reply to a Consult; Ref optional
 )
 

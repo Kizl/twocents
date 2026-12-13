@@ -62,7 +62,7 @@ type Finding struct {
 	File        string    `json:"file"`
 	Line        int       `json:"line,omitempty"`
 	Evidence    string    `json:"evidence,omitempty"` // violation: an added line, quoted exactly
-	Ref         string    `json:"ref,omitempty"`      // suggestion/context: repo-relative file it points to
+	Ref         string    `json:"ref,omitempty"`      // suggestion/context: repo-relative file, or an https link, it points to
 	Message     string    `json:"message"`
 	Fix         string    `json:"fix"`
 	Confidence  float64   `json:"confidence"`

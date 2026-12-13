@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -342,11 +343,17 @@ func (e *Engine) Consult(root, cwd, sessionID, question string) string {
 	if n == 0 {
 		return "[skill-issue] No advisors here answer questions (none subscribe to consult, or none have been allowed to see shared context)."
 	}
+	late := false
 	select {
 	case <-done:
 	case <-time.After(time.Duration(sc.cfg.ConsultWaitMs) * time.Millisecond):
+		late = true
 	}
 	out := strings.TrimSuffix(e.deliver(root, sid, "consult"), toolHint) // the agent is already using the tools
+	if late {
+		return strings.TrimSpace(out + "\n\n[skill-issue] An advisor is still working on your question. Its answer will reach you with a later tool call, " +
+			"or when you finish your turn. Carry on with work that doesn't depend on it.")
+	}
 	if out == "" {
 		return fmt.Sprintf("[skill-issue] %d advisor(s) considered your question and had nothing concrete to add.", n)
 	}
@@ -481,6 +488,13 @@ func (e *Engine) run(p *project, sc *scopeSet, s *session, a Advisor, ev Event) 
 }
 
 // accept filters findings from a review and queues the ones worth telling the agent.
+// isWebRef reports whether advice points outside the repo. skill-issue never
+// opens the link: checking that it's real is the advisor's job.
+func isWebRef(ref string) bool {
+	u, err := url.Parse(ref)
+	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && !strings.ContainsAny(ref, " \t\r\n")
+}
+
 func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Event, found []Finding) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -490,7 +504,11 @@ func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Even
 		}
 		f.Advisor, f.File = a.Name(), ev.File
 		f.Evidence = strings.TrimSpace(f.Evidence)
-		f.Ref = filepath.ToSlash(strings.TrimPrefix(strings.TrimSpace(f.Ref), "./"))
+		f.Ref = strings.TrimSpace(f.Ref)
+		web := isWebRef(f.Ref)
+		if !web {
+			f.Ref = filepath.ToSlash(strings.TrimPrefix(f.Ref, "./"))
+		}
 		drop := func(reason string) {
 			e.auditFinding(p, ev, &f, reason)
 		}
@@ -517,12 +535,12 @@ func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Even
 				f.Enforcement = Advisory
 			}
 		case KindSuggestion, KindContext:
-			if f.Ref == "" || strings.HasPrefix(f.Ref, "..") || filepath.IsAbs(f.Ref) {
-				drop("needs a file in this repo to point to")
-				e.logger.Printf("filtered %s/%s: %s needs a repo-relative ref", a.Name(), f.Rule, f.Kind)
+			if !web && (f.Ref == "" || strings.HasPrefix(f.Ref, "..") || filepath.IsAbs(f.Ref)) {
+				drop("needs a file in this repo, or an https link, to point to")
+				e.logger.Printf("filtered %s/%s: %s needs a repo-relative ref or an https link", a.Name(), f.Rule, f.Kind)
 				continue
 			}
-			if _, err := os.Stat(filepath.Join(p.root, f.Ref)); err != nil {
+			if _, err := os.Stat(filepath.Join(p.root, f.Ref)); !web && err != nil {
 				drop("the file it points to does not exist")
 				e.logger.Printf("filtered %s/%s: ref %s does not exist", a.Name(), f.Rule, f.Ref)
 				continue
@@ -534,7 +552,7 @@ func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Even
 				e.logger.Printf("filtered %s/%s: answers are only for consult", a.Name(), f.Rule)
 				continue
 			}
-			if f.Ref != "" {
+			if f.Ref != "" && !web {
 				if _, err := os.Stat(filepath.Join(p.root, f.Ref)); err != nil || strings.HasPrefix(f.Ref, "..") {
 					f.Ref = "" // keep the answer, drop a reference we can't verify
 				}

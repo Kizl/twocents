@@ -109,3 +109,21 @@ func TestBackgroundNoticeIsNotATask(t *testing.T) {
 		t.Fatalf("advisors saw %q", got)
 	}
 }
+
+func TestNoticesFromTheDesktopApp(t *testing.T) {
+	wake := "<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n" +
+		"<system-reminder>\nStop hook blocking error from command \"Stop\": [skill-issue] 1 note(s)\n</system-reminder>"
+	session := "<system-reminder>\nThe session \"x\" finished a turn\n</system-reminder>\n<system-reminder>\nLinked sessions now\n</system-reminder>\n\n" +
+		"<side-sessions-event>None of the sessions is working now.</side-sessions-event>"
+	for _, p := range []string{wake, session} {
+		if !isNotice(p) {
+			t.Errorf("taken for a task: %.60q", p)
+		}
+	}
+	for _, p := range []string{"", "build a queue", session + "\nbuild a queue", "build a queue\n" + wake, "<system-reminder>never closed",
+		"<cross-session-message from=\"a\">\nbuild a queue\n</cross-session-message>"} {
+		if isNotice(p) {
+			t.Errorf("taken for a notice: %.60q", p)
+		}
+	}
+}

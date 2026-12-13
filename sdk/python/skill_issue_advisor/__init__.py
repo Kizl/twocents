@@ -74,7 +74,7 @@ class Advice:
     rule: str
     message: str
     evidence: str = ""        # violation: an added line, copied exactly
-    ref: str = ""             # suggestion/context: a repo-relative file that exists
+    ref: str = ""             # suggestion/context: a repo-relative file that exists, or an https link
     fix: str = ""
     confidence: float = 0.9
     enforcement: str = ""     # "required" or "advisory" (violations only)
