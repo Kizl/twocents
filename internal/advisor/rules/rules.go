@@ -208,11 +208,13 @@ const promptTemplate = `You are a narrow code reviewer enforcing ONE set of proj
 
 Report ONLY concrete violations of the rules above that are introduced by added (+) lines.
 Ignore style opinions, anything the rules do not cover, and anything you are unsure about.
+Judge each added line as it now stands, not how it differs from the removed (-) line. A line that uses what the rule
+requires complies, even when that call is wrapped in other code.
 Ignore lines containing "skill-issue: allow". Most diffs have no violations; an empty list is the normal answer.
 
 Respond with ONLY a JSON array, no prose, no code fence. Each item:
 {"rule": "<short rule id>", "evidence": "<one added line copied EXACTLY from the diff, without the leading +>",
- "message": "<what is wrong, one sentence>", "fix": "<concrete fix, one sentence>", "confidence": <0.0-1.0>}
+ "message": "<what is wrong, one sentence>", "fix": "<the evidence line rewritten to comply: change only the part the rule forbids and keep the calls around it>", "confidence": <0.0-1.0>}
 `
 
 // Prompt renders the review prompt for one rule file and event.

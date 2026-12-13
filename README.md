@@ -50,10 +50,14 @@ name: net-conventions
 paths: ["**/*.py"]          # default: all files
 enforcement: required       # default: advisory
 ---
-1. `use-backoff-delay`: retry waits must use `netutil.backoff_delay(attempt)`.
+1. `use-backoff-delay`: retry waits must use `netutil.backoff_delay(attempt)`, which returns seconds and
+   does not sleep. Example: `time.sleep(netutil.backoff_delay(attempt))`.
 ```
 
-Write rules that can be checked from a diff alone, and give each one a short id.
+Write rules that can be checked from a diff alone, and give each one a short id. The
+reviewer sees only the diff, so say what your helpers do: without "returns seconds", it
+suggests fixes that never wait. Give the correct line as an example, not as the only form
+allowed, or it will flag equivalent code.
 
 ## What reaches the agent
 
