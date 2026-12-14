@@ -127,3 +127,15 @@ func TestNoticesFromTheDesktopApp(t *testing.T) {
 		}
 	}
 }
+
+func TestAnswersReadsWhatTheUserChose(t *testing.T) {
+	got := answers(json.RawMessage(`{"questions":[{"question":"What kind?","options":[{"label":"Game lobby","description":"Players gather."},{"label":"Clinic","description":"Check in."}]},{"question":"Skipped?"}],"answers":{"What kind?":"Game lobby"}}`))
+	if got != "Q: What kind?\nA: Game lobby\n   (Game lobby: Players gather.)\n" {
+		t.Fatalf("got %q", got)
+	}
+	for _, none := range []string{`"The user declined"`, `{}`, ``, `[1]`, `{"questions":[{"question":"a"}]}`} {
+		if got := answers(json.RawMessage(none)); got != "" {
+			t.Errorf("%s: got %q", none, got)
+		}
+	}
+}

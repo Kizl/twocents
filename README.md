@@ -156,6 +156,7 @@ effect when the server next starts.
 | `violation` | a line the agent just added, quoted exactly | next tool call; required ones are raised again at Stop |
 | `suggestion` | a file that exists, e.g. a canonical example | before coding (task start) or the next tool call |
 | `context` | a file that exists | lowest priority in the attention budget |
+| `guidance` | the task itself: there may be no file yet, so it must say what to do | when a task starts, or the user answers a question about it |
 
 ## Adding advisors
 
@@ -168,13 +169,17 @@ effect when the server next starts.
 }
 ```
 
-- **What an advisor receives:** diffs by default. It gets the user's request (`task_started`)
-  only if you list `"prompt"` in `share`.
+- **What an advisor receives:** diffs by default. It gets the user's request (`task_started`), and what the user
+  answers when the agent asks about it (`task_clarified`), only if you list `"prompt"` in `share`.
 - **What it subscribes to:** the event types it declares in its `review` tool schema.
   There's no manifest.
 - **Writing one in Go:** use `pkg/advisorsdk`. Any MCP SDK works for other languages.
 
 ## The driving agent stays in charge
+
+Advisors only send messages. skill-issue has no way for an advisor to change a file: all it accepts back is advice, and the driving
+agent decides what to do with it. An external advisor is still a program running as you, so skill-issue can't stop one from
+writing files by itself. Only install advisors you trust.
 
 `skill-issue connect claude` also gives the agent two MCP tools. Using them is optional:
 
@@ -212,7 +217,7 @@ packaged advisors at user level, with a lockfile in `~/.skill-issue/`.
 | | |
 |---|---|
 | (default) | diffs of the agent's edits |
-| `"prompt"` | the user's requests (`task_started`) |
+| `"prompt"` | the user's requests (`task_started`) and answers (`task_clarified`) |
 | `"context"` | what the agent chooses to share or ask (`context_shared`, `consult`) |
 
 ## Monorepos and non-git workspaces
@@ -246,7 +251,18 @@ skill-issue falls back to `CLAUDE_CODE_SESSION_ID`, then to the most recently ac
 session in the project. Projects connected before this change should re-run
 `skill-issue connect claude` to add the hook.
 
-**Known limitation without git:** before the agent's first edit to a pre-existing file,
+**Files written by shell commands.** Agents often write files with `cat >`, `sed -i` or a script. In a git checkout,
+skill-issue notices: after each shell command, and when the turn ends, it asks git what changed and has those files
+reviewed like any other edit. `skill-issue audit edits` marks them `(shell)`. What it leaves out:
+
+- what you had changed before your message, and commits that were fetched, checked out, merged or rebased;
+- ignored files, lockfiles, minified and binary files, `.env*`, `*.pem` and `*.key`, and anything over 512 KB;
+- commands that change more than 40 files at once, which is generated code. The log says when this happens.
+
+If you edit a file while the agent is working, that change counts as the agent's. Where `git status` takes more than
+two seconds, it checks only when the turn ends. Only the repo the session was opened in is watched.
+
+**Known limitation without git:** files written by shell commands aren't noticed at all. Also, before the agent's first edit to a pre-existing file,
 skill-issue has no baseline, so that first diff treats the whole file as new. For now,
 edits through a git checkout give accurate diffs. Snapshotting files before each edit is
 planned.

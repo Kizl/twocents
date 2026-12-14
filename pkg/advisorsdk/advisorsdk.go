@@ -33,7 +33,9 @@ import (
 // Event types.
 const (
 	TaskStarted = "task_started" // Prompt is set; only sent if the user shares prompts with this advisor
-	FileChanged = "file_changed" // File, Diff and Added are set
+	// TaskClarified: Prompt holds the questions the agent asked the user and the answers. Needs the same permission.
+	TaskClarified = "task_clarified"
+	FileChanged   = "file_changed" // File, Diff and Added are set
 	// ContextShared: Context is what the driving agent chose to tell advisors.
 	// Only sent if the user shares "context" with this advisor.
 	ContextShared = "context_shared"
@@ -47,6 +49,7 @@ const (
 	Violation  = "violation"  // Evidence must be an added line, copied exactly
 	Suggestion = "suggestion" // Ref must be a repo-relative file that exists, or an https link
 	Context    = "context"    // Ref must be a repo-relative file that exists, or an https link
+	Guidance   = "guidance"   // how to approach a task; no Ref, but Fix must say what to do
 	Answer     = "answer"     // reply to a Consult; Ref optional
 )
 

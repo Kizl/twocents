@@ -163,6 +163,10 @@ func (a *Advisor) Check(ctx context.Context, r Rule, ev core.Event) ([]core.Find
 	rep, err := a.model.Complete(ctx, model.Request{Advisor: "rules/" + r.Name, Prompt: Prompt(r, ev), Model: r.Model})
 	c := audit.Call{Rule: r.Name, RuleText: r.Text, Response: rep.Text, Millis: time.Since(start).Milliseconds(),
 		Model: rep.Model, InTokens: rep.InTokens, OutTokens: rep.OutTokens, CostUSD: rep.CostUSD}
+	var found []core.Finding
+	if err == nil {
+		found, err = Parse(rep.Text)
+	}
 	if err != nil {
 		c.Error = err.Error()
 	}
@@ -170,7 +174,6 @@ func (a *Advisor) Check(ctx context.Context, r Rule, ev core.Event) ([]core.Find
 	if err != nil {
 		return nil, err
 	}
-	found := Parse(rep.Text)
 	for i := range found {
 		found[i].Rule = r.Name + "/" + found[i].Rule
 	}
@@ -279,10 +282,12 @@ func Prompt(r Rule, ev core.Event) string {
 }
 
 // Parse extracts findings from a model response, tolerating prose around the array.
-func Parse(resp string) []core.Finding {
+//
+// A reply it can't read is an error: it must not look like a clean review.
+func Parse(resp string) ([]core.Finding, error) {
 	i, j := strings.Index(resp, "["), strings.LastIndex(resp, "]")
 	if i < 0 || j < i {
-		return nil
+		return nil, fmt.Errorf("unreadable reply: no JSON array in %.200q", resp)
 	}
 	var raw []struct {
 		Rule       string  `json:"rule"`
@@ -291,8 +296,8 @@ func Parse(resp string) []core.Finding {
 		Fix        string  `json:"fix"`
 		Confidence float64 `json:"confidence"`
 	}
-	if json.Unmarshal([]byte(resp[i:j+1]), &raw) != nil {
-		return nil
+	if err := json.Unmarshal([]byte(escapeTabs(resp[i:j+1])), &raw); err != nil {
+		return nil, fmt.Errorf("unreadable reply: %w in %.200q", err, resp)
 	}
 	var out []core.Finding
 	for _, r := range raw {
@@ -302,5 +307,28 @@ func Parse(resp string) []core.Finding {
 		out = append(out, core.Finding{Rule: r.Rule, Evidence: r.Evidence, Message: r.Message,
 			Fix: r.Fix, Confidence: r.Confidence})
 	}
-	return out
+	return out, nil
+}
+
+// escapeTabs fixes raw tabs inside JSON strings. Models leave them in when they
+// quote tab-indented code, and JSON doesn't allow them.
+func escapeTabs(js string) string {
+	var sb strings.Builder
+	quoted := false
+	for i := 0; i < len(js); i++ {
+		switch c := js[i]; {
+		case quoted && c == '\\' && i+1 < len(js):
+			sb.WriteByte(c)
+			i++
+			sb.WriteByte(js[i])
+		case quoted && c == '\t':
+			sb.WriteString(`\t`)
+		default:
+			if c == '"' {
+				quoted = !quoted
+			}
+			sb.WriteByte(c)
+		}
+	}
+	return sb.String()
 }

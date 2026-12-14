@@ -61,10 +61,19 @@ func TestReviewAppliesMatchingRulesOnly(t *testing.T) {
 }
 
 func TestParseTolerance(t *testing.T) {
-	if len(Parse("no json here")) != 0 || len(Parse("[]")) != 0 || len(Parse("[not json]")) != 0 {
-		t.Fatal("expected empty")
+	if got, err := Parse("[]"); len(got) != 0 || err != nil {
+		t.Fatalf("got %v, %v", got, err)
 	}
-	got := Parse("```json\n[{\"rule\":\"r\",\"evidence\":\"e\",\"confidence\":0.8},{\"rule\":\"\",\"evidence\":\"e\"}]\n```")
+	for _, bad := range []string{"no json here", "[not json]", ""} {
+		if _, err := Parse(bad); err == nil {
+			t.Errorf("%q passed as a clean review", bad)
+		}
+	}
+	tabbed, err := Parse("[\n\t{\"rule\": \"r\", \"evidence\": \"\ts.Put(i)\t// \\\"x\\\"\", \"confidence\": 0.9}\n]")
+	if err != nil || len(tabbed) != 1 || tabbed[0].Evidence != "\ts.Put(i)\t// \"x\"" {
+		t.Fatalf("raw tabs: %+v, %v", tabbed, err)
+	}
+	got, _ := Parse("```json\n[{\"rule\":\"r\",\"evidence\":\"e\",\"confidence\":0.8},{\"rule\":\"\",\"evidence\":\"e\"}]\n```")
 	if len(got) != 1 || got[0].Rule != "r" {
 		t.Fatalf("got %+v", got)
 	}

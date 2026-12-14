@@ -149,7 +149,7 @@ func (a *Advisor) Events() []string {
 // agent shares or asks (context_shared, consult) needs "context".
 func (a *Advisor) allowed(event string) bool {
 	switch event {
-	case core.EventTaskStarted:
+	case core.EventTaskStarted, core.EventTaskClarified:
 		return a.cfg.Shares("prompt")
 	case core.EventContextShared, core.EventConsult:
 		return a.cfg.Shares("context")

@@ -37,6 +37,7 @@ __all__ = ["Advisor", "Advice", "Event", "AddedLine"]
 __version__ = "0.3.0"
 
 TASK_STARTED = "task_started"
+TASK_CLARIFIED = "task_clarified"
 FILE_CHANGED = "file_changed"
 CONTEXT_SHARED = "context_shared"
 CONSULT = "consult"
@@ -55,7 +56,7 @@ class Event:
     session: str = ""
     file: str = ""
     diff: str = ""
-    prompt: str = ""    # task_started (only if the user shares prompts with this advisor)
+    prompt: str = ""    # task_started: the request; task_clarified: what the user answered when asked about it (both only if the user shares prompts)
     context: str = ""   # context_shared: what the driving agent chose to tell advisors
     question: str = ""  # consult: what the driving agent asked
     added: list[AddedLine] = field(default_factory=list)
@@ -70,7 +71,7 @@ class Event:
 
 @dataclass
 class Advice:
-    kind: str                 # violation | suggestion | context | answer
+    kind: str                 # violation | suggestion | context | guidance | answer
     rule: str
     message: str
     evidence: str = ""        # violation: an added line, copied exactly
@@ -90,6 +91,11 @@ class Advice:
     @classmethod
     def context(cls, rule, *, ref, message, confidence=0.9):
         return cls("context", rule, message, ref=ref, confidence=confidence)
+
+    @classmethod
+    def guidance(cls, rule, *, message, fix, confidence=0.9):
+        """How to approach a task, when there is no file to point to yet. `fix` must say what to do."""
+        return cls("guidance", rule, message, fix=fix, confidence=confidence)
 
     @classmethod
     def answer(cls, rule, *, message, ref="", confidence=0.9):

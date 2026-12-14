@@ -60,9 +60,43 @@ type claudePayload struct {
 		FilePath     string `json:"file_path"`
 		NotebookPath string `json:"notebook_path"`
 	} `json:"tool_input"`
+	ToolResponse json.RawMessage `json:"tool_response"` // its shape depends on the tool
 }
 
 var editTools = map[string]bool{"Edit": true, "Write": true, "MultiEdit": true, "NotebookEdit": true}
+
+var shellTools = map[string]bool{"Bash": true, "PowerShell": true}
+
+// answers turns the result of a question to the user into text, or "" if they
+// didn't answer.
+func answers(result json.RawMessage) string {
+	var r struct {
+		Questions []struct {
+			Question string `json:"question"`
+			Options  []struct {
+				Label       string `json:"label"`
+				Description string `json:"description"`
+			} `json:"options"`
+		} `json:"questions"`
+		Answers map[string]any `json:"answers"`
+	}
+	if json.Unmarshal(result, &r) != nil {
+		return ""
+	}
+	var sb strings.Builder
+	for _, q := range r.Questions {
+		if a, ok := r.Answers[q.Question]; ok {
+			fmt.Fprintf(&sb, "Q: %s\nA: %v\n", q.Question, a)
+			// A label alone can be read in other ways than the user read it.
+			for _, o := range q.Options {
+				if o.Description != "" && strings.Contains(fmt.Sprint(a), o.Label) {
+					fmt.Fprintf(&sb, "   (%s: %s)\n", o.Label, o.Description)
+				}
+			}
+		}
+	}
+	return sb.String()
+}
 
 // Handler returns the HTTP routes.
 func (s *Server) Handler() http.Handler {
@@ -114,10 +148,20 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 				s.Engine.FileChanged(root, p.SessionID, path)
 			}
 		}
+		if shellTools[p.ToolName] {
+			s.Engine.ShellRan(root, p.SessionID, false)
+		}
+		if p.ToolName == "AskUserQuestion" {
+			if qa := answers(p.ToolResponse); qa != "" {
+				s.Engine.TaskClarified(root, p.Cwd, p.SessionID, qa)
+			}
+		}
 		text = s.Engine.Deliver(root, p.SessionID)
 	case "stop":
+		s.Engine.ShellRan(root, p.SessionID, true)
 		text = s.Engine.Stop(root, p.SessionID, p.StopHookActive)
 	case "stop-required":
+		s.Engine.ShellRan(root, p.SessionID, true)
 		text = s.Engine.StopRequired(root, p.SessionID, p.StopHookActive, stopKey(req.Payload))
 	case "stop-rest":
 		resp := HookResponse{Wake: s.Engine.StopRest(root, p.SessionID, stopKey(req.Payload))}
@@ -128,8 +172,10 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 		// Plain stdout from UserPromptSubmit is added to the agent's context.
 		var resp HookResponse
 		if isNotice(p.Prompt) {
+			s.Engine.ShellRan(root, p.SessionID, false) // what a background command wrote
 			resp.Stdout = s.Engine.Deliver(root, p.SessionID)
 		} else {
+			s.Engine.Baseline(root, p.SessionID)
 			resp.Stdout = s.Engine.TaskStarted(root, p.Cwd, p.SessionID, p.Prompt)
 		}
 		w.Header().Set("content-type", "application/json")

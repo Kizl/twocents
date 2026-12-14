@@ -68,6 +68,17 @@ pending ──deliver──▶ delivered ──line gone──▶ resolved
 A finding's ID is `hash(advisor, rule, file, evidence)`. Dedupe is per session, and
 an issue that was fixed and then reintroduced is reported again.
 
+## Edits made by shell commands
+
+A harness reports that a command ran, not what it changed. `internal/core/scan.go` compares `git status` (path, mtime, size) with the last scan:
+
+- `UserPromptSubmit` takes a **baseline**, with the content of files that already differ from HEAD, so the user's changes
+  aren't reviewed. It is skipped while another session is working in the checkout, whose changes it would hide.
+- `PostToolUse` for a shell tool and `Stop` **scan**. Each changed file becomes a `file_changed` event, compared with the last content
+  reviewed. An edit made with an edit tool has no difference left by then, so nothing is reviewed twice.
+- If HEAD moved, files in commits authored since the last scan count too, because a command can write and commit at once. Older
+  author dates mean the work came from elsewhere.
+
 ## Advisor contract
 
 ```go
@@ -126,7 +137,7 @@ Config is a **chain** of scope directories: `~/.skill-issue` → `<root>/.skill-
 nested `.skill-issue/` on the way to a directory. Each event uses a chain:
 
 - `file_changed`: the chain for the edited file's directory
-- `task_started`, `consult`, `context_shared`: the chain for the session's directory
+- `task_started`, `task_clarified`, `consult`, `context_shared`: the chain for the session's directory
 
 The engine keeps one advisor set per chain:
 

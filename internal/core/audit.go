@@ -13,7 +13,7 @@ import (
 // in the order things happened.
 
 func (e *Engine) auditEvent(p *project, ev Event, targets []Advisor) {
-	r := audit.Record{Type: audit.TEvent, Project: p.root, Session: ev.Session, Event: ev.ID, Kind: ev.Type, File: ev.File, Diff: ev.Diff}
+	r := audit.Record{Type: audit.TEvent, Project: p.root, Session: ev.Session, Event: ev.ID, Kind: ev.Type, File: ev.File, Diff: ev.Diff, Via: ev.Via}
 	for _, a := range targets {
 		r.Advisors = append(r.Advisors, a.Name())
 	}

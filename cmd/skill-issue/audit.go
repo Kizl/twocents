@@ -157,7 +157,11 @@ func auditCmd(args []string) {
 				continue
 			}
 			n++
-			fmt.Printf("%s  %s  %s  %d raised  by: %s\n", r.Event, r.Time.Local().Format("Jan 02 15:04:05"), r.File, raised[r.Event], who)
+			file := r.File
+			if r.Via != "" {
+				file += " (" + r.Via + ")"
+			}
+			fmt.Printf("%s  %s  %s  %d raised  by: %s\n", r.Event, r.Time.Local().Format("Jan 02 15:04:05"), file, raised[r.Event], who)
 		}
 		if n == 0 {
 			fmt.Println("no edits" + where)

@@ -11,7 +11,9 @@ import (
 // Event types an advisor can subscribe to.
 const (
 	EventTaskStarted = "task_started" // the user's request; only sent to advisors allowed to see it
-	EventFileChanged = "file_changed"
+	// The user answered a question the agent asked about the task. Sent to the same advisors as the request.
+	EventTaskClarified = "task_clarified"
+	EventFileChanged   = "file_changed"
 	// The driving agent chose to tell advisors its intent (share_context tool).
 	EventContextShared = "context_shared"
 	// The driving agent asked advisors a question (consult tool) and waits for answers.
@@ -24,6 +26,7 @@ const (
 	KindViolation  = "violation"  // must quote a line the agent added
 	KindSuggestion = "suggestion" // must reference a file that exists (e.g. a canonical example)
 	KindContext    = "context"    // must reference a file that exists; lowest priority
+	KindGuidance   = "guidance"   // how to approach a task; there may be no file to point to yet, so it must say what to do
 	KindAnswer     = "answer"     // only in reply to a consult; the agent asked, so no ref is required
 )
 
@@ -36,13 +39,14 @@ const (
 // Event is what the core sends to advisors. Advisors never see the harness.
 type Event struct {
 	ID       string      `json:"-"` // audit id
+	Via      string      `json:"-"` // "shell" if a command made the change
 	Type     string      `json:"type"`
 	Project  string      `json:"project"` // absolute repo root
 	Session  string      `json:"session"`
 	File     string      `json:"file"` // repo-relative, slash-separated
 	Diff     string      `json:"diff"` // unified diff of this change only
 	Added    []AddedLine `json:"added"`
-	Prompt   string      `json:"prompt,omitempty"`   // task_started only
+	Prompt   string      `json:"prompt,omitempty"`   // task_started: the request; task_clarified: the questions and answers
 	Context  string      `json:"context,omitempty"`  // context_shared only
 	Question string      `json:"question,omitempty"` // consult only
 }

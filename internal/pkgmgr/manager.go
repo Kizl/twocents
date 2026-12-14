@@ -252,7 +252,7 @@ func (m *Manager) Add(ctx context.Context, dir, server string, o AddOptions) (*L
 func describeEvents(events, share []string) string {
 	var parts []string
 	for _, e := range events {
-		if e == core.EventTaskStarted && !contains(share, "prompt") {
+		if (e == core.EventTaskStarted || e == core.EventTaskClarified) && !contains(share, "prompt") {
 			parts = append(parts, e+" (off: you haven't shared prompts with it)")
 		} else {
 			parts = append(parts, e)

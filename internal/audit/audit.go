@@ -80,7 +80,7 @@ type Record struct {
 	Decision    string  `json:"decision,omitempty"`
 
 	// delivery
-	Via      string   `json:"via,omitempty"` // tool | stop | wake | prompt | consult
+	Via      string   `json:"via,omitempty"` // tool | stop | wake | prompt | consult; on an edit, shell if a command made it
 	Findings []string `json:"findings,omitempty"`
 
 	// outcome

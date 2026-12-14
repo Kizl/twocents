@@ -75,6 +75,9 @@ type project struct {
 	// lastSession is the most recently active session: the fallback route for
 	// calls that arrive without a session id.
 	lastSession string
+
+	scanMu sync.Mutex // taken before Engine.mu
+	tree   worktree
 }
 
 // scopeSet is the advisor set for one chain of config scopes (user → repo
@@ -95,9 +98,11 @@ type session struct {
 	inflight int                 // reviews running
 	holding  int                 // of those, the ones the agent must wait for before it stops
 
-	turn  int  // bumped whenever the agent is seen working
-	wakes int  // background wakes since the user last spoke
-	woken bool // the current turn was started by a wake
+	busy  bool      // working on a turn
+	at    time.Time // when it was last seen working
+	turn  int       // bumped whenever the agent is seen working
+	wakes int       // background wakes since the user last spoke
+	woken bool      // the current turn was started by a wake
 	// The last Stop, decided by StopRequired and read by StopRest.
 	stopKey     string
 	stopBlocked bool
@@ -105,7 +110,10 @@ type session struct {
 }
 
 // active notes that the agent is working, so a background wait can stand down.
-func (s *session) active() { s.turn++ }
+func (s *session) active() {
+	s.turn++
+	s.busy, s.at = true, time.Now()
+}
 
 // maxWakes stops a reviewer and an unattended agent from going back and forth
 // forever. Anything found after that waits for the user's next message.
@@ -250,6 +258,12 @@ func dirIn(root, dir string) string {
 // FileChanged records an edit to path (absolute or root-relative) and dispatches
 // a file_changed event to the advisors configured for that file's location.
 func (e *Engine) FileChanged(root, sessionID, path string) {
+	e.fileChanged(root, sessionID, path, "HEAD", "")
+}
+
+// fileChanged compares the file with the last content reviewed or, the first
+// time, with revision rev. via is how the edit was made, if not with an edit tool.
+func (e *Engine) fileChanged(root, sessionID, path, rev, via string) {
 	p := e.project(root)
 	abs := path
 	if !filepath.IsAbs(abs) {
@@ -260,7 +274,7 @@ func (e *Engine) FileChanged(root, sessionID, path string) {
 		return // outside the project
 	}
 	rel = filepath.ToSlash(rel)
-	if strings.HasPrefix(rel, ".git/") || strings.HasPrefix(rel, ".skill-issue/") || strings.Contains(rel, "/.skill-issue/") {
+	if internalPath(rel) {
 		return
 	}
 	b, err := os.ReadFile(abs)
@@ -274,7 +288,7 @@ func (e *Engine) FileChanged(root, sessionID, path string) {
 	old, ok := p.snapshots[rel]
 	e.mu.Unlock()
 	if !ok {
-		old = gitHead(root, rel)
+		old = gitShow(root, rev, rel)
 	}
 	r := diff.Lines(old, newText)
 	d := r.Unified(rel, 3)
@@ -284,7 +298,7 @@ func (e *Engine) FileChanged(root, sessionID, path string) {
 	if len(d) > sc.cfg.MaxDiffChars {
 		d = d[:sc.cfg.MaxDiffChars] + "\n... [diff truncated]\n"
 	}
-	ev := Event{ID: audit.NewID(), Type: EventFileChanged, Project: root, Session: sessionID, File: rel, Diff: d}
+	ev := Event{ID: audit.NewID(), Type: EventFileChanged, Project: root, Session: sessionID, File: rel, Diff: d, Via: via}
 	for _, a := range r.Added {
 		ev.Added = append(ev.Added, AddedLine{Line: a.Line, Text: a.Text})
 	}
@@ -319,6 +333,38 @@ func (e *Engine) TaskStarted(root, cwd, sessionID, prompt string) string {
 		}
 	}
 	return e.deliver(root, sessionID, "prompt")
+}
+
+// clarifyWait is how long the agent waits for advice after the user answers a
+// question. What it does next is usually to write the first files, in one long
+// step that advice can't interrupt. It must stay under the hook's own timeout.
+const clarifyWait = 7 * time.Second
+
+// TaskClarified sends advisors what the user answered when the agent asked about
+// the task. They need the same permission as for the request itself. It returns
+// once one of them has advice or all are done, or after clarifyWait.
+func (e *Engine) TaskClarified(root, cwd, sessionID, answers string) {
+	p := e.project(root)
+	sc := e.scope(p, dirIn(root, cwd))
+	done := make(chan struct{})
+	n := e.dispatchNotify(p, sc, sessionID, Event{Type: EventTaskClarified, Project: root, Session: sessionID, Prompt: answers}, done)
+	e.logger.Printf("%s: the user answered a question, %d advisor(s)", filepath.Base(root), n)
+	for end := time.Now().Add(clarifyWait); n > 0 && time.Now().Before(end); {
+		select {
+		case <-done:
+			return
+		case <-time.After(50 * time.Millisecond):
+		}
+		e.mu.Lock()
+		ready := false
+		for _, f := range p.session(sessionID).findings {
+			ready = ready || f.State == StatePending
+		}
+		e.mu.Unlock()
+		if ready {
+			return
+		}
+	}
 }
 
 // ContextShared forwards what the driving agent chose to tell advisors. Any
@@ -546,6 +592,13 @@ func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Even
 				continue
 			}
 			f.Enforcement, f.Line = Advisory, 0
+		case KindGuidance:
+			if ev.Type == EventFileChanged || f.Fix == "" {
+				drop("guidance answers a task, and says what to do")
+				e.logger.Printf("filtered %s/%s: guidance needs a task and a fix", a.Name(), f.Rule)
+				continue
+			}
+			f.Ref, f.Enforcement, f.Line = "", Advisory, 0
 		case KindAnswer:
 			if ev.Type != EventConsult {
 				drop("an answer, but nobody asked")
@@ -621,8 +674,8 @@ func findingID(f Finding) string {
 	return hex.EncodeToString(h[:8])
 }
 
-func gitHead(root, rel string) string {
-	out, err := exec.Command("git", "-C", root, "show", "HEAD:"+rel).Output()
+func gitShow(root, rev, rel string) string {
+	out, err := exec.Command("git", "-C", root, "show", rev+":"+rel).Output()
 	if err != nil {
 		return ""
 	}
@@ -738,7 +791,7 @@ func rank(f *Finding) int {
 		return 0
 	case f.Kind == KindViolation:
 		return 1
-	case f.Kind == KindSuggestion:
+	case f.Kind == KindSuggestion || f.Kind == KindGuidance:
 		return 2
 	}
 	return 3
@@ -852,6 +905,7 @@ func (e *Engine) stop(root, sessionID string, stopActive bool, key string, runni
 	}
 	s.stopKey, s.stopTurn, s.stopBlocked = key, s.turn, len(pending)+len(unresolved) > 0
 	if !s.stopBlocked {
+		s.busy = false
 		return ""
 	}
 	e.logger.Printf("stop blocked: %d new, %d unresolved required", len(pending), len(unresolved))

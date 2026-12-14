@@ -1,7 +1,7 @@
 # Security model
 
 **What skill-issue sees.** In hook mode, it sees the hook payloads (tool name, file path, session
-id) and reads the files the agent edits in the project. In proxy mode (v0.2), it will
+id) and reads the files the agent edits in the project. In a git checkout it also runs `git status` and reads the changed files it lists. In proxy mode (v0.2), it will
 see full model traffic, including auth headers. It forwards those headers unchanged and
 never logs them.
 
