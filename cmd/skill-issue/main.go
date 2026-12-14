@@ -8,6 +8,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -57,6 +58,8 @@ func main() {
 		connectCmd(args)
 	case "init":
 		initCmd(args)
+	case "trust":
+		trustCmd(args)
 	case "status":
 		status()
 	case "audit":
@@ -76,6 +79,7 @@ func usage() {
 	fmt.Fprint(os.Stderr, `usage:
   skill-issue connect claude [--user] [--remove] [dir]
   skill-issue init [dir]
+  skill-issue trust [dir]                 see and approve what a repo's config wants to run or send
   skill-issue status
   skill-issue audit [list|edits|show|stats|label|miss|export]   what advisors saw, said and changed
   skill-issue eval <cases.jsonl> [--n N] [--rule NAME]          replay labelled cases against the current rules
@@ -237,6 +241,50 @@ func initCmd(args []string) {
 	}
 }
 
+// trustCmd shows what the scopes that apply to a directory ask for, and records
+// the user's answer. It only takes one typed at a terminal, so that a repo can't get
+// the agent to approve it in passing.
+func trustCmd(args []string) {
+	dir := "."
+	if len(args) > 0 {
+		dir = args[0]
+	}
+	dir, _ = filepath.Abs(dir)
+	st, err := os.Stdin.Stat()
+	terminal := err == nil && st.Mode()&os.ModeCharDevice != 0
+	in := bufio.NewReader(os.Stdin)
+	pending := false
+	for _, scope := range core.ScopeChain(core.ResolveRoot(dir), dir) {
+		lines, digest := core.PendingTrust(scope)
+		if digest == "" {
+			continue
+		}
+		pending = true
+		fmt.Printf("%q asks for:\n", filepath.Join(scope, "config.json"))
+		for _, l := range lines {
+			fmt.Println("  " + l)
+		}
+		fmt.Println("Programs run as you, and can read and change anything you can. If one is a script in this repo,\na later change to the script won't ask you again.")
+		if !terminal {
+			fmt.Fprintln(os.Stderr, "Not approved: run this yourself in a terminal.")
+			os.Exit(1)
+		}
+		fmt.Print("Approve? [y/N] ")
+		answer, _ := in.ReadString('\n')
+		if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+			fmt.Println("Not approved. These settings stay ignored.")
+			continue
+		}
+		if err := core.Trust(scope, digest); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("Approved. You'll be asked again if they change.")
+	}
+	if !pending {
+		fmt.Println("nothing to approve")
+	}
+}
+
 func status() {
 	sock := server.SocketPath()
 	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{
@@ -312,13 +360,29 @@ func packageCmd(cmd string, args []string) {
 	if reg == "" {
 		reg = cfg.Registry
 	}
-	if reg == "" {
+	_, waiting := core.PendingTrust(dir)
+	if reg == "" && waiting == "" {
 		if l, err := pkgmgr.ReadLock(dir); err == nil {
 			reg = l.Registry
 		}
 	}
 	m := pkgmgr.New(reg, cacheDir(), os.Stdout)
 	ctx := context.Background()
+	// The user runs these commands, so what they change stays approved, unless
+	// something else in the file was already waiting for approval.
+	keepTrust := func() {}
+	if waiting == "" && (cmd == "add" || cmd == "update" || cmd == "remove") {
+		keepTrust = func() {
+			if _, digest := core.PendingTrust(dir); digest != "" {
+				if err := core.Trust(dir, digest); err != nil {
+					log.Fatal(err)
+				}
+			}
+		}
+	} else if waiting != "" {
+		defer fmt.Printf("this repo's advisors won't run until you approve them: skill-issue trust %q\n", filepath.Dir(dir))
+	}
+	defer func() { keepTrust() }()
 	switch cmd {
 	case "add":
 		if len(pos) != 1 {
@@ -398,6 +462,7 @@ func packageCmd(cmd string, args []string) {
 			fmt.Println("re-run with --yes to accept the changes marked NEEDS REVIEW")
 		}
 		if failed {
+			keepTrust()
 			os.Exit(1)
 		}
 		if flags["check"] != nil && len(changes) > 0 {

@@ -1,5 +1,5 @@
 """Shared helpers: isolated repos, isolated skill-issue servers, hook and Claude runs."""
-import json, os, signal, subprocess, tempfile, time, uuid
+import json, os, pty, signal, subprocess, tempfile, time, uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,8 +38,19 @@ class Box:
             r = sh(["git", *a], self.repo)
             assert r.returncode == 0, r.stderr
 
+    def trust(self, where="."):
+        """Approve a config written by hand. It takes a terminal, so give it one."""
+        main, side = pty.openpty()
+        p = subprocess.Popen([str(BIN), "trust", str(self.repo / where)], cwd=self.repo, env=self.env, stdin=side,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        os.write(main, b"y\n" * 5)
+        out = p.communicate(timeout=20)[0]
+        os.close(main), os.close(side)
+        return out
+
     def connect(self, config):
         self.write(".skill-issue/config.json", json.dumps(config, indent=1))
+        self.trust()
         r = sh([BIN, "connect", "claude", "."], self.repo, self.env)
         assert r.returncode == 0, r.stderr
 

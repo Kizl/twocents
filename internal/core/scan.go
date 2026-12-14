@@ -57,8 +57,9 @@ func internalPath(rel string) bool {
 }
 
 func git(ctx context.Context, root string, args ...string) (string, error) {
-	// No optional locks: the agent may be running git at the same time.
-	out, err := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-C", root}, args...)...).Output()
+	// No optional locks: the agent may be running git at the same time. No
+	// fsmonitor: it's a command, and it can be set in a repo's own git config.
+	out, err := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-c", "core.fsmonitor=false", "-C", root}, args...)...).Output()
 	return string(out), err
 }
 

@@ -68,8 +68,9 @@ def main(a):
     run("shell", ("b.py", "BAD = 2\n"))
     b.write("b.py", "good = 2\n")  # changed by a shell command: no edit hook
     b.hook("stop", "shell")
-    o = stories("shell")[0]["Outcomes"][-1]
-    check("a fix made outside the edit tools is recorded with its diff", o["outcome"] == "fixed" and "+good = 2" in o.get("diff", ""), o)
+    s = stories("shell")[0]
+    o = s["Outcomes"][-1]
+    check("a fix made outside the edit tools is recorded with its diff", o["outcome"] == "fixed" and "+good = 2" in s["Edits"].get(o.get("event"), {}).get("diff", ""), s)
 
     run("ignore", ("c.py", "BAD = 3\n"))
     b.hook("stop", "ignore")

@@ -42,6 +42,7 @@ class Repo(Box):
 
     def scope(self, where, cfg):
         self.write(f"{where}/.skill-issue/config.json", json.dumps(cfg))
+        self.trust(where)
 
     def start(self):
         if self.git:

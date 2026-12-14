@@ -1,18 +1,32 @@
 # Security model
 
-**What skill-issue sees.** In hook mode, it sees the hook payloads (tool name, file path, session
-id) and reads the files the agent edits in the project. In a git checkout it also runs `git status` and reads the changed files it lists. In proxy mode (v0.2), it will
-see full model traffic, including auth headers. It forwards those headers unchanged and
-never logs them.
+**What skill-issue sees.** The hook payloads: tool names, file paths, session ids, your messages, and your answers when the agent asks you
+something. It reads the files the agent edits. In a git checkout it also runs `git status` and reads the changed files it lists.
 
-**Where data goes.** Diffs are sent to the configured model provider. That's the Anthropic
-API (through `ANTHROPIC_BASE_URL` / your gateway when set) or a local CLI command. Nothing
-else leaves the machine. There is no telemetry.
+**Where data goes.** There is no telemetry. Code leaves your machine only through what you turn on:
+
+- **The built-in rules reviewer** sends each diff, with your rules, to your model provider: the Anthropic API (or the gateway in
+  `ANTHROPIC_BASE_URL`), Claude Code with your login, or the command you configured.
+- **External advisors** get diffs, and your messages only if you share them (`"share": ["prompt"]`). What an advisor then does with them is up to it. Many call a
+  model, and some search the web. HTTP advisors get all of it over the network.
+- **Package commands** (`add`, `update`, `install`) contact the registry and the package host. They send no code.
+
+**On your disk.** Every review is recorded in `~/.skill-issue/audit/`, readable only by you, for 90 days. That includes your code, and your messages if you share
+them. See "Auditing your reviewers" in the README to turn it off.
+
+**Repos you don't trust.** A repo's own `.skill-issue/config.json` can't run programs, send data anywhere, change where packages come from or
+read rules from outside the repo until you approve it with `skill-issue trust`, at a terminal. A change needs approval again. Some limits:
+
+- Approval covers the command, not the contents of a script it runs. If the script is in the repo, a later change to it isn't
+  noticed.
+- A repo's rules apply without approval. They're text in a reviewer's prompt, and can only produce advice for the agent. A hostile
+  repo could use them to give bad advice, as it could with its own `CLAUDE.md`.
+- It stops a repo, not an agent: an agent that can already run any command as you can also edit `~/.skill-issue/`.
 
 **Local access.** The server listens only on a unix socket with mode 0600 in `~/.skill-issue/`.
-No TCP port is opened in v0.1.
+No TCP port is opened.
 
-**Advisor isolation.** Built-in advisors run in-process. External advisors (v0.3) run as
+**Advisor isolation.** Built-in advisors run in-process. External advisors run as
 separate processes and can read anything the user can. Skill Issue controls what it *sends*
 them, not what they can *access*. Only install advisors you trust.
 

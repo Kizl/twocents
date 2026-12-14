@@ -149,6 +149,20 @@ share those with an advisor. They're deleted after 90 days; verdicts are kept. T
 `{"audit": {"keep_days": 30}}` or `{"audit": {"disabled": true}}` in `~/.skill-issue/config.json`. It takes
 effect when the server next starts.
 
+## Opening a repo you don't trust
+
+A repo can bring its own `.skill-issue/` folder, written by whoever wrote the repo. Its rules and limits apply straight away. Anything that
+could run a program, send data somewhere or read files outside the repo is **ignored until you approve it**: `advisors`,
+`model.command`, `model.base_url`, `registry`, and `rules.dirs` that point outside the repo. Claude Code shows you a message when that happens.
+
+```bash
+skill-issue trust            # shows exactly what this repo asks for, then asks you
+```
+
+It only takes an answer typed in a terminal, so the agent can't approve it in passing. You're asked again when those settings
+or the pinned packages change. Advisors you add yourself with `skill-issue add` are approved already; teammates approve them once. Approvals are kept in
+`~/.skill-issue/trust.json`. Your own `~/.skill-issue/config.json` never needs approval.
+
 ## Advice an agent can receive
 
 | Kind | Must be grounded in | When |
@@ -159,6 +173,8 @@ effect when the server next starts.
 | `guidance` | the task itself: there may be no file yet, so it must say what to do | when a task starts, or the user answers a question about it |
 
 ## Adding advisors
+
+In your own `~/.skill-issue/config.json`, or in the repo's `.skill-issue/config.json` followed by `skill-issue trust`:
 
 ```json
 {
@@ -303,7 +319,7 @@ skill-issue list                 # what's pinned, and whether it's installed on 
 skill-issue outdated             # current vs. allowed-by-policy vs. latest
 skill-issue update               # move within each advisor's policy
 skill-issue update --check       # CI: exits 1 when updates exist
-skill-issue install              # teammates: install exactly what the lockfile says
+skill-issue install              # teammates: install exactly what the lockfile says, then run `skill-issue trust`
 ```
 
 - **Lockfile:** `.skill-issue/advisors.lock` holds the exact version, integrity hash and
@@ -376,10 +392,15 @@ made directly to the API or through your own command show `-` for cost.
 |---|---|
 | `skill-issue connect claude [--user] [--remove] [dir]` | install or remove hooks (idempotent; leaves your other hooks alone) |
 | `skill-issue init [dir]` | create `.skill-issue/rules/` with an example |
+| `skill-issue trust [dir]` | see and approve what a repo's config wants to run or send |
 | `skill-issue status` | findings and their states, per project and session |
 | `skill-issue serve` | run the server in the foreground (normally started automatically) |
 
 State lives in `~/.skill-issue/` (socket, lock, `skill-issue.log`). Override it with `SKILL_ISSUE_HOME`.
+
+## License
+
+[Apache-2.0](LICENSE).
 
 ## Status
 

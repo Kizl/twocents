@@ -67,6 +67,7 @@ type toolUse struct {
 const toolUseTTL = 10 * time.Minute
 
 type project struct {
+	untrusted map[string]bool // scopes with settings the user hasn't approved
 	root      string
 	scopes    map[string]*scopeSet // by chain key
 	shared    map[string]Advisor   // external advisors, shared across scope sets
@@ -94,6 +95,7 @@ type scopeSet struct {
 
 type session struct {
 	id       string
+	told     map[string]bool     // scopes TrustNotice has mentioned
 	findings map[string]*Finding // by ID; also serves as session-scoped dedupe
 	inflight int                 // reviews running
 	holding  int                 // of those, the ones the agent must wait for before it stops
@@ -139,9 +141,37 @@ func (e *Engine) project(root string) *project {
 	return p
 }
 
+// TrustNotice tells the user, once per session, about repo settings that are
+// being ignored because they haven't approved them. It's "" if there are none.
+func (e *Engine) TrustNotice(root, sessionID string) string {
+	p := e.project(root)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	s := p.session(sessionID)
+	var cmds []string
+	for d := range p.untrusted {
+		if _, pending := PendingTrust(d); pending == "" {
+			delete(p.untrusted, d)
+		} else if !s.told[d] {
+			if s.told == nil {
+				s.told = map[string]bool{}
+			}
+			s.told[d] = true
+			cmds = append(cmds, fmt.Sprintf("skill-issue trust %q", filepath.Dir(d)))
+		}
+	}
+	if len(cmds) == 0 {
+		return ""
+	}
+	sort.Strings(cmds)
+	return "skill-issue: this repo's config wants to run programs or send data elsewhere. That part is ignored until you approve it. " +
+		"To see what it asks for, run in a terminal: " + strings.Join(cmds, " ; ")
+}
+
 // chainStamp changes whenever a config or lockfile in chain is added, edited or removed.
 func chainStamp(chain []string) string {
 	var b strings.Builder
+	b.WriteString(fileStamp(trustFile()) + ";")
 	for _, dir := range chain {
 		b.WriteString(fileStamp(filepath.Join(dir, "config.json")) + "," + lockStamp(dir) + ";")
 	}
@@ -176,6 +206,13 @@ func (e *Engine) scope(p *project, dir string) *scopeSet {
 	sc := &scopeSet{chain: chain, cfg: cfg, stamp: stamp, sem: make(chan struct{}, max(1, cfg.MaxParallel))}
 	sc.builtins = e.factory.Builtin(p.root, cfg)
 	sc.advisors = append(sc.advisors, sc.builtins...)
+	for _, d := range cfg.Untrusted {
+		e.logger.Printf("%s: ignoring settings that need approval; run: skill-issue trust", d)
+		if p.untrusted == nil {
+			p.untrusted = map[string]bool{}
+		}
+		p.untrusted[d] = true
+	}
 	names := make([]string, 0, len(cfg.Advisors))
 	for name := range cfg.Advisors {
 		names = append(names, name)

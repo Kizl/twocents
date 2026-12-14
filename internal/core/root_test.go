@@ -99,6 +99,8 @@ func TestMonorepoScopes(t *testing.T) {
 	mkdirs(t, filepath.Join(root, ".skill-issue"), filepath.Join(billing, ".skill-issue"), web)
 	os.WriteFile(filepath.Join(root, ".skill-issue", "config.json"), []byte(`{"advisors":{"shared":{"command":"x"}}}`), 0o644)
 	os.WriteFile(filepath.Join(billing, ".skill-issue", "config.json"), []byte(`{"advisors":{"billing":{"command":"y"}}}`), 0o644)
+	approve(t, filepath.Join(root, ".skill-issue"))
+	approve(t, filepath.Join(billing, ".skill-issue"))
 	f := &countingFactory{created: map[string]int{}}
 	e := NewEngine(f, log.New(io.Discard, "", 0))
 
@@ -147,6 +149,7 @@ func TestScopeReloads(t *testing.T) {
 		p := filepath.Join(dir, name)
 		os.WriteFile(p, []byte(text), 0o644)
 		os.Chtimes(p, time.Now().Add(-age), time.Now().Add(-age))
+		approve(t, dir)
 	}
 	put(rootCfg, "config.json", `{"advisors":{"pkgd":{"package":"io.acme/x"},"cmd":{"command":"y"}}}`, 0)
 	put(rootCfg, "advisors.lock", `{}`, 2*time.Hour)

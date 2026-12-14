@@ -3,8 +3,10 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // Config is layered from ~/.skill-issue/config.json, the repo's
@@ -34,6 +36,8 @@ type Config struct {
 	Origins map[string]string `json:"-"`
 	// ScopeDirs is the chain this config was loaded from, lowest priority first.
 	ScopeDirs []string `json:"-"`
+	// Untrusted lists the scopes with settings the user hasn't approved. Those settings aren't in this config.
+	Untrusted []string `json:"-"`
 }
 
 // Home is skill-issue's per-user directory ($SKILL_ISSUE_HOME or ~/.skill-issue).
@@ -125,7 +129,8 @@ func LoadConfig(root string) (Config, error) {
 
 // LoadConfigChain layers config.json from each scope directory over the
 // defaults, lowest priority first. A later scope's advisor with the same name
-// replaces an earlier one; later scalar settings win.
+// replaces an earlier one; later scalar settings win. Outside the user's own
+// Home(), settings that need approval are left out until they have it (trust.go).
 func LoadConfigChain(chain []string) (Config, error) {
 	cfg := DefaultConfig()
 	cfg.Origins = map[string]string{}
@@ -138,14 +143,24 @@ func LoadConfigChain(chain []string) (Config, error) {
 			continue
 		}
 		if err == nil {
-			var probe struct {
-				Advisors map[string]json.RawMessage `json:"advisors"`
-			}
-			if err = json.Unmarshal(b, &probe); err == nil {
-				err = json.Unmarshal(b, &cfg)
-			}
-			for name := range probe.Advisors {
-				cfg.Origins[name] = dir
+			var own Config // this scope alone; a wrong type in one field doesn't stop the others loading
+			_ = json.Unmarshal(b, &own)
+			before := cfg
+			cfg.Advisors = maps.Clone(cfg.Advisors)
+			cfg.Rules.Dirs = slices.Clone(cfg.Rules.Dirs)
+			err = json.Unmarshal(b, &cfg)
+			a, digest := asksOf(dir, own)
+			if digest != "" && dir != filepath.Clean(Home()) && !trusted(dir, digest) {
+				cfg.Untrusted = append(cfg.Untrusted, dir)
+				cfg.Advisors, cfg.Registry = before.Advisors, before.Registry
+				cfg.Model.Command, cfg.Model.BaseURL = before.Model.Command, before.Model.BaseURL
+				if len(a.Dirs) > 0 {
+					cfg.Rules.Dirs = before.Rules.Dirs
+				}
+			} else {
+				for name := range own.Advisors {
+					cfg.Origins[name] = dir
+				}
 			}
 		}
 		if err != nil && firstErr == nil {

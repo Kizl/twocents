@@ -132,7 +132,7 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 	}
 	root := core.ResolveRoot(dir)
 
-	var text string
+	var text, notice string
 	switch r.PathValue("event") {
 	case "pre-tool-use":
 		// Only bookkeeping: remember which session this tool call belongs to, so
@@ -157,6 +157,7 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		text = s.Engine.Deliver(root, p.SessionID)
+		notice = s.Engine.TrustNotice(root, p.SessionID) // an edit may have reached a package with its own config
 	case "stop":
 		s.Engine.ShellRan(root, p.SessionID, true)
 		text = s.Engine.Stop(root, p.SessionID, p.StopHookActive)
@@ -177,6 +178,14 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 		} else {
 			s.Engine.Baseline(root, p.SessionID)
 			resp.Stdout = s.Engine.TaskStarted(root, p.Cwd, p.SessionID, p.Prompt)
+			if notice := s.Engine.TrustNotice(root, p.SessionID); notice != "" {
+				out := map[string]any{"systemMessage": notice} // shown to the user, not the agent
+				if resp.Stdout != "" {
+					out["hookSpecificOutput"] = map[string]string{"hookEventName": "UserPromptSubmit", "additionalContext": resp.Stdout}
+				}
+				b, _ := json.Marshal(out)
+				resp.Stdout = string(b)
+			}
 		}
 		w.Header().Set("content-type", "application/json")
 		json.NewEncoder(w).Encode(resp)
@@ -186,8 +195,15 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var resp HookResponse
-	if text != "" {
-		b, _ := json.Marshal(map[string]string{"decision": "block", "reason": text})
+	if text != "" || notice != "" {
+		out := map[string]string{}
+		if text != "" {
+			out["decision"], out["reason"] = "block", text
+		}
+		if notice != "" {
+			out["systemMessage"] = notice
+		}
+		b, _ := json.Marshal(out)
 		resp.Stdout = string(b)
 	}
 	w.Header().Set("content-type", "application/json")

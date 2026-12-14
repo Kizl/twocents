@@ -145,6 +145,9 @@ The engine keeps one advisor set per chain:
 - **External advisors** are keyed by (scope dir, name, config) and shared across chains,
   so 50 packages don't start 50 processes. An advisor is stopped once no chain
   references it.
+- **Approval:** settings in a repo's scopes that could run or send something are left out until the user approves them
+  (`internal/core/trust.go`). `~/.skill-issue/trust.json` maps each scope folder to a digest of those settings, plus its lockfile if it
+  uses packages. Any other digest means "not approved".
 - **Reloads:** each chain reloads when any config or lockfile in it changes.
 
 The `rules` advisor also reads `rules/` from every scope in the chain. `pattern-shift`

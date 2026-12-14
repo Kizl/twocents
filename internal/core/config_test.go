@@ -27,6 +27,8 @@ func TestUserAndRepoConfigLayering(t *testing.T) {
 		"max_per_delivery": 2,
 		"advisors": {"shared": {"command": "repo-version"}, "local": {"command": "x"}}}`), 0o644)
 
+	approve(t, filepath.Join(root, ".skill-issue"))
+
 	cfg, err := LoadConfig(root)
 	if err != nil {
 		t.Fatal(err)

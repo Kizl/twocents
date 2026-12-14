@@ -190,6 +190,9 @@ def lifecycle(out, host, kind):
     rc, txt = t.cli("list")
     c("teammate: list shows it is not installed yet", "NOT INSTALLED" in txt, txt)
     got = t.says()
+    c("teammate: a repo's advisors wait for approval", got == [] and "skill-issue trust" in t.log(), got)
+    t.trust()
+    got = t.says()
     c("teammate: a missing install is skipped, nothing is downloaded mid-session", got == [] and "run `skill-issue install`" in t.log(), got)
     host.seen.clear()
     rc, txt = t.cli("install")
@@ -222,6 +225,7 @@ def updates(out, host):
         cfg = d.json("config.json")
         cfg["advisors"][name]["update"] = p
         d.write(".skill-issue/config.json", json.dumps(cfg))
+        d.trust()
 
     policy("patch")
     rc, txt = d.cli("update", "--check")
