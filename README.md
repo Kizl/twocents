@@ -422,6 +422,18 @@ jobs:
 }
 ```
 
+Other settings, with their defaults. You'll rarely need them:
+
+| Key | Default | What it does |
+|---|---|---|
+| `max_parallel` | 4 | advisor calls running at once, per project |
+| `task_start_wait_ms` | 3000 | how long a new request waits for early advice before the agent starts |
+| `consult_wait_ms` | 20000 | how long `consult` waits for answers |
+| `max_diff_chars` | 20000 | longest diff sent to an advisor |
+| `rules.max_rules_per_event` | 8 | most rule files reviewed for one edit |
+| `model.timeout_seconds` | 120 | how long one model call may take |
+| `audit.keep_days`, `audit.disabled` | 90, false | see [Auditing your reviewers](#auditing-your-reviewers) |
+
 `provider: auto` calls the Anthropic API when `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is
 set. It respects `ANTHROPIC_BASE_URL`, so the call goes through your gateway, and it tags
 requests with `x-twocents-advisor`. Otherwise it runs Claude Code (`claude -p`) with your login, without
@@ -449,7 +461,11 @@ made directly to the API or through your own command show `-` for cost.
 | `twocents init [dir]` | create `.twocents/rules/` with an example |
 | `twocents trust [dir]` | see and approve what a repo's config wants to run or send |
 | `twocents status` | findings and their states, per project and session |
+| `twocents audit [list\|edits\|show\|stats\|label\|miss\|export]` | what advisors saw, said and changed ([details](#auditing-your-reviewers)) |
+| `twocents eval <cases.jsonl> [--n N] [--rule NAME]` | replay labelled cases against the current rules |
+| `twocents add`, `install`, `list`, `outdated`, `update`, `remove` | manage packaged advisors ([details](#installing-and-updating-advisors)) |
 | `twocents serve` | run the server in the foreground (normally started automatically) |
+| `twocents version` | print the version |
 
 State lives in `~/.twocents/` (socket, lock, `twocents.log`). Override it with `TWOCENTS_HOME`.
 

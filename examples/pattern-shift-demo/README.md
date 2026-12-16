@@ -43,6 +43,7 @@ cat > .twocents/config.json <<EOF
 {"rules": {"enabled": false},
  "advisors": {"pattern-shift": {"command": "$OLDPWD/bin/twocents-pattern-shift", "share": ["prompt"]}}}
 EOF
+$OLDPWD/bin/twocents trust .                    # a repo's config can't start advisors until you approve it
 $OLDPWD/bin/twocents connect claude .
 $OLDPWD/bin/twocents-pattern-shift progress .   # 15 old-pattern sites in 5 files
 ```
