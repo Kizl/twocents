@@ -15,6 +15,19 @@
 //		}.Main()
 //	}
 //
+// An advisor can also speak without being asked: keep working after a review returns, and send advice when it
+// is ready. Set Start to get a Speaker (or take one from a review's context with SpeakerFrom):
+//
+//	Start: func(sp *advisorsdk.Speaker) { speaker = sp },
+//	...
+//	speaker.Working(ev.Session, true)
+//	go func() {
+//		defer speaker.Working(ev.Session, false)
+//		speaker.Say(ev.Session, advisorsdk.Advice{Rule: "dup", Text: "...", File: "app/x.go", Evidence: "func load() {"})
+//	}()
+//
+// Twocents passes it on with the agent's next tool call or turn. It never wakes an agent that has stopped.
+//
 // Advisors in other languages only need an MCP SDK and the same tool contract.
 package advisorsdk
 
@@ -28,6 +41,7 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"time"
 )
 
 // Event types.
@@ -71,6 +85,38 @@ type Advice struct {
 	Text        string `json:"text"`
 	Evidence    string `json:"evidence,omitempty"`    // an added line, copied exactly
 	Enforcement string `json:"enforcement,omitempty"` // "required" keeps the agent from stopping until it is fixed or declined
+	File        string `json:"file,omitempty"`        // with Speaker.Say: the file Evidence is in (in a review reply it's the event's)
+}
+
+// Speaker sends what an advisor has to say without being asked, to a session it has had events from.
+type Speaker struct {
+	send func(session string, method string, params any) bool
+}
+
+// Say sends advice to session. It reports whether it could be sent (over HTTP: whether twocents is listening).
+func (s *Speaker) Say(session string, advice ...Advice) bool {
+	if s == nil || len(advice) == 0 {
+		return false
+	}
+	return s.send(session, "notifications/twocents/advice", map[string]any{"session": session, "advice": advice})
+}
+
+// Working tells twocents whether you are still working on session. If the user lets you hold the agent, it waits
+// for you at Stop (up to stop_wait_seconds) while you are working. Say false when you're done, even if you
+// have nothing to say.
+func (s *Speaker) Working(session string, working bool) bool {
+	if s == nil {
+		return false
+	}
+	return s.send(session, "notifications/twocents/status", map[string]any{"session": session, "working": working})
+}
+
+type speakerKey struct{}
+
+// SpeakerFrom returns the Speaker for the connection a review came in on.
+func SpeakerFrom(ctx context.Context) *Speaker {
+	sp, _ := ctx.Value(speakerKey{}).(*Speaker)
+	return sp
 }
 
 // Advisor describes an advisor and its review function.
@@ -80,6 +126,8 @@ type Advisor struct {
 	Description string
 	Events      []string
 	Review      func(ctx context.Context, ev Event) ([]Advice, error)
+	// Start, if set, is called once when serving starts, with the Speaker for advice sent without being asked.
+	Start func(sp *Speaker)
 }
 
 // Main serves the advisor on stdin/stdout and exits when stdin closes.
@@ -140,6 +188,15 @@ func (a Advisor) Serve(r io.Reader, w io.Writer) error {
 		defer wmu.Unlock()
 		w.Write(append(b, '\n'))
 	}
+	sp := &Speaker{send: func(_ string, method string, params any) bool {
+		b, _ := json.Marshal(params)
+		send(rpcMsg{Method: method, Params: b})
+		return true
+	}}
+	if a.Start != nil {
+		a.Start(sp)
+	}
+	ctx := context.WithValue(context.Background(), speakerKey{}, sp)
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	for {
@@ -156,7 +213,7 @@ func (a Advisor) Serve(r io.Reader, w io.Writer) error {
 		wg.Add(1)
 		go func(m rpcMsg) {
 			defer wg.Done()
-			result, rerr := a.handle(context.Background(), m)
+			result, rerr := a.handle(ctx, m)
 			if rerr != nil {
 				send(rpcMsg{ID: m.ID, Error: rerr})
 			} else {
@@ -225,16 +282,76 @@ func (a Advisor) handle(ctx context.Context, m rpcMsg) (any, *rpcError) {
 
 // HTTPHandler serves the advisor over MCP's streamable HTTP transport, so one
 // long-running process can advise every session on a machine (or a team).
-// Replies are plain JSON; no server-initiated streams are needed.
+// Replies are plain JSON. Advice sent without being asked goes out on the GET
+// stream twocents keeps open, to the twocents that sent that session's events.
 func (a Advisor) HTTPHandler() http.Handler {
+	var mu sync.Mutex
+	streams := map[string]chan []byte{} // by Mcp-Session-Id
+	route := map[string]string{}        // agent session -> the Mcp-Session-Id its events came from
+	sp := &Speaker{send: func(session, method string, params any) bool {
+		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
+		mu.Lock()
+		ch := streams[route[session]]
+		mu.Unlock()
+		if ch == nil {
+			return false
+		}
+		select {
+		case ch <- b:
+			return true
+		default:
+			return false // twocents isn't keeping up; drop rather than block the advisor
+		}
+	}}
+	if a.Start != nil {
+		a.Start(sp)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sid := r.Header.Get("Mcp-Session-Id")
 		switch r.Method {
 		case http.MethodDelete:
-			w.WriteHeader(http.StatusOK) // session end; advisors here are stateless
+			mu.Lock()
+			delete(streams, sid)
+			mu.Unlock()
+			w.WriteHeader(http.StatusOK)
 			return
+		case http.MethodGet:
+			fl, ok := w.(http.Flusher)
+			if sid == "" || !ok {
+				http.Error(w, "needs an Mcp-Session-Id", http.StatusBadRequest)
+				return
+			}
+			ch := make(chan []byte, 64)
+			mu.Lock()
+			streams[sid] = ch
+			mu.Unlock()
+			defer func() {
+				mu.Lock()
+				if streams[sid] == ch {
+					delete(streams, sid)
+				}
+				mu.Unlock()
+			}()
+			w.Header().Set("content-type", "text/event-stream")
+			w.Header().Set("cache-control", "no-cache")
+			w.WriteHeader(http.StatusOK)
+			fl.Flush()
+			tick := time.NewTicker(15 * time.Second)
+			defer tick.Stop()
+			for {
+				select {
+				case <-r.Context().Done():
+					return
+				case b := <-ch:
+					fmt.Fprintf(w, "data: %s\n\n", b)
+				case <-tick.C:
+					fmt.Fprint(w, ": keepalive\n\n")
+				}
+				fl.Flush()
+			}
 		case http.MethodPost:
 		default:
-			http.Error(w, "POST only", http.StatusMethodNotAllowed)
+			http.Error(w, "POST, GET or DELETE", http.StatusMethodNotAllowed)
 			return
 		}
 		var m rpcMsg
@@ -246,7 +363,21 @@ func (a Advisor) HTTPHandler() http.Handler {
 			w.WriteHeader(http.StatusAccepted) // notification
 			return
 		}
-		result, rerr := a.handle(r.Context(), m)
+		if m.Method == "tools/call" && sid != "" {
+			var p struct {
+				Arguments struct {
+					Event struct {
+						Session string `json:"session"`
+					} `json:"event"`
+				} `json:"arguments"`
+			}
+			if json.Unmarshal(m.Params, &p) == nil && p.Arguments.Event.Session != "" {
+				mu.Lock()
+				route[p.Arguments.Event.Session] = sid
+				mu.Unlock()
+			}
+		}
+		result, rerr := a.handle(context.WithValue(r.Context(), speakerKey{}, sp), m)
 		if m.Method == "initialize" {
 			b := make([]byte, 16)
 			rand.Read(b)

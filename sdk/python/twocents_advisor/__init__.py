@@ -17,6 +17,14 @@
         advisor.run()          # stdio: twocents starts it per project
         # advisor.run(http=("127.0.0.1", 7600))  # one service for every session
 
+An advisor can also speak without being asked. Keep working after a review returns, and send advice when it is
+ready; twocents passes it on with the agent's next tool call or turn, and never wakes an agent that has stopped:
+
+    with advisor.working(event.session):      # the agent may wait for you at Stop while you work
+        ...
+        advisor.say(event.session, Advice.issue("dup", file="app/x.py", evidence="def load():",
+                                                text="load() repeats app/io.py's read_all()."))
+
 An advisor is an MCP server with one tool, "review". This module speaks just
 enough MCP (JSON-RPC over stdio, or streamable HTTP with JSON replies) to be
 one. Advisors built with the official `mcp` SDK work too.
@@ -25,7 +33,9 @@ Reviews run at the same time, on threads: guard any state they share.
 """
 from __future__ import annotations
 
+import contextlib
 import json
+import queue
 import sys
 import threading
 import uuid
@@ -80,10 +90,11 @@ class Advice:
     text: str
     evidence: str = ""
     enforcement: str = ""
+    file: str = ""  # with say(): the file `evidence` is in (in a review's reply it's the event's)
 
     @classmethod
-    def issue(cls, rule, *, evidence, text, enforcement=""):
-        return cls(rule, text, evidence=evidence, enforcement=enforcement)
+    def issue(cls, rule, *, evidence, text, enforcement="", file=""):
+        return cls(rule, text, evidence=evidence, enforcement=enforcement, file=file)
 
     @classmethod
     def note(cls, rule, text):
@@ -99,10 +110,39 @@ class Advisor:
         self.events = list(events)
         self.description = description or "twocents advisor: review an event from a coding agent session."
         self._review: Callable[[Event], Iterable] | None = None
+        self._send = None  # how say() reaches twocents, once serving
+        self._streams: dict[str, queue.Queue] = {}  # HTTP: by Mcp-Session-Id
+        self._route: dict[str, str] = {}  # HTTP: agent session -> the Mcp-Session-Id its events came from
+        self._lock = threading.Lock()
 
     def review(self, fn: Callable[[Event], Iterable]):
         self._review = fn
         return fn
+
+    # --- speaking without being asked ------------------------------------------
+
+    def say(self, session: str, *advice: Advice) -> bool:
+        """Send advice to a session you have had events from, whenever it's ready. Returns whether it could be sent."""
+        if not advice or self._send is None:
+            return False
+        return self._send(session, "notifications/twocents/advice",
+                          {"session": session, "advice": [a.to_dict() if isinstance(a, Advice) else dict(a) for a in advice]})
+
+    def set_working(self, session: str, working: bool) -> bool:
+        """Tell twocents whether you are still working on session. If the user lets you hold the agent, it waits
+        for you at Stop (up to stop_wait_seconds) while you are."""
+        if self._send is None:
+            return False
+        return self._send(session, "notifications/twocents/status", {"session": session, "working": bool(working)})
+
+    @contextlib.contextmanager
+    def working(self, session: str):
+        """Mark session as being worked on for the duration of a with-block."""
+        self.set_working(session, True)
+        try:
+            yield
+        finally:
+            self.set_working(session, False)
 
     # --- MCP ----------------------------------------------------------------
 
@@ -148,12 +188,24 @@ class Advisor:
         stdin, stdout = stdin or sys.stdin, stdout or sys.stdout
         lock, calls = threading.Lock(), []
 
+        def write(msg):
+            with lock:
+                stdout.write(json.dumps(msg) + "\n")
+                stdout.flush()
+
+        def send(_session, method, params):
+            try:
+                write({"jsonrpc": "2.0", "method": method, "params": params})
+                return True
+            except (OSError, ValueError):
+                return False
+
+        self._send = send
+
         def answer(msg):
             resp = self.handle(msg)
             if resp is not None:
-                with lock:
-                    stdout.write(json.dumps(resp) + "\n")
-                    stdout.flush()
+                write(resp)
 
         for line in stdin:
             line = line.strip()
@@ -176,13 +228,58 @@ class Advisor:
     def serve_http(self, host: str = "127.0.0.1", port: int = 7600, path: str = "/mcp"):
         advisor = self
 
+        def send(session, method, params):
+            with advisor._lock:
+                q = advisor._streams.get(advisor._route.get(session, ""))
+            if q is None:
+                return False
+            q.put(json.dumps({"jsonrpc": "2.0", "method": method, "params": params}))
+            return True
+
+        self._send = send
+
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
                 pass
 
             def do_DELETE(self):
+                with advisor._lock:
+                    advisor._streams.pop(self.headers.get("mcp-session-id", ""), None)
                 self.send_response(200)
+                self.send_header("content-length", "0")
                 self.end_headers()
+
+            def do_GET(self):
+                sid = self.headers.get("mcp-session-id", "")
+                if self.path.split("?")[0] != path or not sid:
+                    self.send_response(400)
+                    self.send_header("content-length", "0")
+                    self.end_headers()
+                    return
+                q: queue.Queue = queue.Queue()
+                with advisor._lock:
+                    advisor._streams[sid] = q
+                self.send_response(200)
+                self.send_header("content-type", "text/event-stream")
+                self.send_header("cache-control", "no-cache")
+                self.end_headers()
+                try:
+                    self.wfile.write(b": open\n\n")
+                    self.wfile.flush()
+                    while True:
+                        try:
+                            data = q.get(timeout=15)
+                            self.wfile.write(f"data: {data}\n\n".encode())
+                        except queue.Empty:
+                            self.wfile.write(b": keepalive\n\n")
+                        self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
+                finally:
+                    with advisor._lock:
+                        if advisor._streams.get(sid) is q:
+                            del advisor._streams[sid]
+                    self.close_connection = True
 
             def do_POST(self):
                 if self.path.split("?")[0] != path:
@@ -196,9 +293,16 @@ class Advisor:
                     self.send_response(400)
                     self.end_headers()
                     return
+                sid = self.headers.get("mcp-session-id", "")
+                if sid and msg.get("method") == "tools/call":
+                    session = (((msg.get("params") or {}).get("arguments") or {}).get("event") or {}).get("session")
+                    if session:
+                        with advisor._lock:
+                            advisor._route[session] = sid
                 resp = advisor.handle(msg)
                 if resp is None:
                     self.send_response(202)
+                    self.send_header("content-length", "0")
                     self.end_headers()
                     return
                 body = json.dumps(resp).encode()

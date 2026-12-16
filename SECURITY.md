@@ -30,6 +30,12 @@ No TCP port is opened.
 separate processes and can read anything the user can. Twocents controls what it *sends*
 them, not what they can *access*. Only install advisors you trust.
 
+**Advice sent unasked.** An advisor can send advice at any time, but only into sessions it has
+been sent events from, and only through the same checks as a reply: a file outside the project
+turns it into a plain note, and only a line the session just added can make it required. It is
+delivered with the agent's next tool call or turn and never wakes an agent that has stopped.
+`max_unprompted_per_turn` caps how much one advisor can send.
+
 **Installing advisors.** Advisors run with your user's permissions and see your code, so
 twocents takes these precautions:
 

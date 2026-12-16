@@ -13,9 +13,12 @@ import (
 // .twocents/config.json and any nested .twocents/ folders on the way to
 // the edited file. Every field is optional.
 type Config struct {
-	MaxParallel     int         `json:"max_parallel"`       // concurrent advisor calls per project
-	MaxPerDelivery  int         `json:"max_per_delivery"`   // attention budget per tool call
-	StopWaitSeconds int         `json:"stop_wait_seconds"`  // how long Stop waits for in-flight reviews
+	MaxParallel     int `json:"max_parallel"`      // concurrent advisor calls per project
+	MaxPerDelivery  int `json:"max_per_delivery"`  // attention budget per tool call
+	StopWaitSeconds int `json:"stop_wait_seconds"` // how long Stop waits for in-flight reviews
+	// StopWaitsFor says which advisors that report they are still working make Stop wait for them: "required"
+	// (those whose findings the user made required), "all", or "none". An advisor's wait_at_stop overrides it.
+	StopWaitsFor    string      `json:"stop_waits_for"`
 	TaskStartWaitMs int         `json:"task_start_wait_ms"` // how long a new task waits for early advice
 	ConsultWaitMs   int         `json:"consult_wait_ms"`    // how long consult waits for answers
 	MaxDiffChars    int         `json:"max_diff_chars"`
@@ -83,8 +86,11 @@ type AdvisorConfig struct {
 	Args        []string          `json:"args"`
 	Env         map[string]string `json:"env"`
 	Disabled    bool              `json:"disabled"`
-	Share       []string          `json:"share"`       // extra data the user consents to send: "prompt", "context"
-	Enforcement string            `json:"enforcement"` // override for this advisor's violations
+	Share       []string          `json:"share"`                  // extra data the user consents to send: "prompt", "context"
+	Enforcement string            `json:"enforcement"`            // override for this advisor's violations
+	WaitAtStop  *bool             `json:"wait_at_stop,omitempty"` // overrides stop_waits_for for this advisor
+	// MaxUnpromptedPerTurn caps the advice this advisor may send without being asked, per user request. 0 = no limit.
+	MaxUnpromptedPerTurn int `json:"max_unprompted_per_turn,omitempty"`
 }
 
 // Shares reports whether the user consented to send kind of data to this advisor.
@@ -103,6 +109,7 @@ func DefaultConfig() Config {
 		MaxParallel:     4,
 		MaxPerDelivery:  5,
 		StopWaitSeconds: 90,
+		StopWaitsFor:    Required,
 		TaskStartWaitMs: 3000,
 		ConsultWaitMs:   20000,
 		MaxDiffChars:    20000,

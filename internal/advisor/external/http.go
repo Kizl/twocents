@@ -37,14 +37,79 @@ type httpCaller struct {
 	proto   string // negotiated protocol version
 	nextID  atomic.Int64
 	closed  atomic.Bool
+
+	onNotify func(method string, params json.RawMessage) // the advisor's notifications; method "" when it's gone
+	stop     context.CancelFunc                          // ends the listening stream
 }
 
-func newHTTPCaller(url string, headers map[string]string) *httpCaller {
+func newHTTPCaller(url string, headers map[string]string, onNotify func(string, json.RawMessage)) *httpCaller {
 	h := map[string]string{}
 	for k, v := range headers {
 		h[k] = os.ExpandEnv(v) // e.g. "Bearer ${WATCHER_TOKEN}"
 	}
-	return &httpCaller{url: url, headers: h, hc: &http.Client{Timeout: 5 * time.Minute}}
+	return &httpCaller{url: url, headers: h, hc: &http.Client{Timeout: 5 * time.Minute}, onNotify: onNotify}
+}
+
+// listen keeps a GET stream open, which is where a streamable-HTTP server sends messages nobody asked for.
+// A server that doesn't offer one (405) never speaks unprompted; one that drops it is reconnected.
+func (c *httpCaller) listen() {
+	ctx, cancel := context.WithCancel(context.Background())
+	c.mu.Lock()
+	c.stop = cancel
+	c.mu.Unlock()
+	if c.dead() {
+		cancel()
+	}
+	hc := &http.Client{} // no timeout: the stream stays open as long as both sides do
+	for wait := time.Second; ctx.Err() == nil && !c.dead(); {
+		req, err := http.NewRequestWithContext(ctx, "GET", c.url, nil)
+		if err != nil {
+			return
+		}
+		req.Header.Set("accept", "text/event-stream")
+		c.mu.Lock()
+		if c.session != "" {
+			req.Header.Set("mcp-session-id", c.session)
+		}
+		if c.proto != "" {
+			req.Header.Set("mcp-protocol-version", c.proto)
+		}
+		c.mu.Unlock()
+		for k, v := range c.headers {
+			req.Header.Set(k, v)
+		}
+		resp, err := hc.Do(req)
+		if err == nil {
+			ct, _, _ := mime.ParseMediaType(resp.Header.Get("content-type"))
+			switch {
+			case resp.StatusCode == http.StatusMethodNotAllowed:
+				resp.Body.Close()
+				return
+			case resp.StatusCode == http.StatusOK && ct == "text/event-stream":
+				wait = time.Second
+				readSSE(resp.Body, func(data []byte) bool { c.message(data); return true })
+			}
+			resp.Body.Close()
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, 30*time.Second)
+	}
+}
+
+// message passes on a notification from the advisor.
+func (c *httpCaller) message(data []byte) {
+	var m struct {
+		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+		Params json.RawMessage `json:"params"`
+	}
+	if json.Unmarshal(data, &m) == nil && m.Method != "" && len(m.ID) == 0 && c.onNotify != nil {
+		c.onNotify(m.Method, m.Params)
+	}
 }
 
 func (c *httpCaller) dead() bool { return c.closed.Load() }
@@ -121,7 +186,8 @@ func (c *httpCaller) call(ctx context.Context, method string, params any) (json.
 				r, found = m.rpcResp, true
 				return false
 			}
-			return true // skip notifications / other messages
+			c.message(data) // a notification sent while answering
+			return true
 		}); err != nil {
 			return nil, err
 		}
@@ -182,8 +248,14 @@ func (c *httpCaller) Close() error {
 		return nil
 	}
 	c.mu.Lock()
-	sid := c.session
+	sid, stop := c.session, c.stop
 	c.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+	if c.onNotify != nil {
+		c.onNotify("", nil)
+	}
 	if sid != "" { // politely end the session
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

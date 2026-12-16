@@ -19,6 +19,8 @@ const (
 	// The driving agent asked advisors a question (consult tool) and waits for answers.
 	EventConsult = "consult"
 	EventTurnEnd = "turn_end" // reserved
+	// EventPushed is never sent to advisors: it is the audit event for advice an advisor sent without being asked.
+	EventPushed = audit.PushedEvent
 )
 
 // Kinds of advice. Twocents decides the kind, not the advisor: a finding that quotes a line of the edited
@@ -72,6 +74,9 @@ type Finding struct {
 	Created     time.Time `json:"created"`
 	AuditID     string    `json:"audit_id,omitempty"`
 	Reason      string    `json:"reason,omitempty"` // why the agent declined it
+	// Unprompted is set when the advisor sent it on its own, not in reply to an event. It is delivered on the
+	// agent's next tool call or turn, and never wakes an agent that has stopped.
+	Unprompted bool `json:"unprompted,omitempty"`
 
 	outcome string // last outcome written to the audit log
 }
@@ -128,6 +133,21 @@ func Report(ctx context.Context, found []Finding) bool {
 // a required violation. The agent waits for those reviews before it stops.
 type Holder interface {
 	Holds(ev Event) bool
+}
+
+// Push is something an advisor sent without being asked: advice for a session it has seen events from, or
+// whether it is still working on that session. Session "*" with Working false means the advisor stopped
+// (its process exited), so it is working on nothing.
+type Push struct {
+	Session string
+	Advice  []Finding // File set by the advisor; Evidence quotes a line of it
+	Working *bool
+}
+
+// Pusher is implemented by advisors that can speak without being asked. The engine sets the function that
+// takes what they send.
+type Pusher interface {
+	SetPush(func(Push))
 }
 
 // Advisor judges events and returns findings. Implementations must be safe for

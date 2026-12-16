@@ -5,8 +5,8 @@
 1. **The agent never has to do anything.** Findings are pushed into its context by the
    harness. It never needs to remember to check, because "remember to" is the bug.
 2. **Advisors never talk to the agent directly.** They see only the events the core sends
-   them (edits, and the user's request if you share it) and return findings to it. The core
-   alone decides what reaches the agent, and when.
+   them (edits, and the user's request if you share it) and return findings to it, in reply
+   or later, unasked. The core alone decides what reaches the agent, and when.
 3. **Advisors judge, users choose.** Each advisor decides what is worth saying; the audit
    shows users how each one does, so they keep the good ones. The core checks only what it
    alone knows: whether a finding's line still exists, whether it was already delivered, and
@@ -67,6 +67,18 @@ harness ──▶ adapter ──▶ core engine ──▶ advisors
 Advisors can hand over findings before their review ends (`core.Report`). The rules advisor
 does so per rule file, so a slow rule doesn't delay the others.
 
+An external advisor can also speak **after** its review has ended, unasked (`core.Push`):
+
+- only to a session it has been sent events from. Its advice goes through the same checks as a
+  review's. A required finding must quote a line that the session's last edit to that file added.
+- it is delivered with the next tool call or prompt. Unasked findings never make `stop-rest` wake
+  the agent: if the turn has ended, they wait for the next one.
+- an advisor can say it is still working on a session. `stop-required` waits for it (up to
+  `stop_wait_seconds`) if `stop_waits_for` or its `wait_at_stop` says so. By default it waits only
+  for advisors whose findings are required. An advisor that exits stops counting as working.
+- `max_unprompted_per_turn` caps an advisor per user request. By default there's no cap. The audit
+  records each push as an `advice_pushed` event.
+
 ## Finding lifecycle
 
 ```
@@ -126,6 +138,10 @@ An external advisor is an MCP server (stdio) with one tool, `review`:
 - **Consent:** set by the user per advisor (`share: ["prompt"]`). The core enforces it
   twice: when deciding subscriptions, and again before each call.
 - **Overrides:** the user's per-advisor `enforcement` setting wins over the advisor's own.
+- **Speaking unasked:** the advisor sends `notifications/twocents/advice` with
+  `{"session", "advice": [Advice]}`, where Advice may add `"file"`, and
+  `notifications/twocents/status` with `{"session", "working": bool}`. Over HTTP, these come
+  on the GET event stream twocents keeps open (a 405 means the advisor never pushes).
 - **Lifecycle:** advisor processes start when a project is first seen, restart once on
   crash, and stop when the config changes.
 
@@ -244,7 +260,8 @@ No version is tagged yet: `go install …@latest` builds the latest commit on `m
   `pattern-shift` and the A/B demo; package management (registry, lockfile,
   mcpb/npm/pypi, review-gated updates); user-level advisors; HTTP advisors; the Python
   SDK; the driving agent's `share_context`, `consult` and `decline` tools; issue, note
-  and answer kinds inferred by the core; the audit and `audit stats`.
+  and answer kinds inferred by the core; the audit and `audit stats`; advisors that speak
+  unasked (push), with Stop waiting for working advisors by setting.
 - **Next:** passing a decline's reason back to the advisor that raised the finding; OCI
   images; git-based rule packs; full dependency locking; pre-edit snapshots (accurate
   diffs without git).

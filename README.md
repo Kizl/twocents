@@ -125,6 +125,7 @@ By default it doesn't. Reviews run in the background while the agent works:
 | The agent finished first | the turn ends at once. If a review then finds something, the agent is woken to deal with it; if not, nothing happens |
 | You've already sent the next message | findings arrive with that message or the next tool call |
 | A `required` rule applies to an edit | the agent can't finish until that review is in, for up to `stop_wait_seconds` |
+| An advisor says it's still working | for one whose findings are `required`, the agent waits for it at Stop, for up to `stop_wait_seconds`. Others don't hold it up ([details](#speaking-without-being-asked)) |
 
 So `enforcement: required` is also the choice between "check before you finish" and "steer me along the way".
 
@@ -158,7 +159,7 @@ Every review is recorded on your machine, so you can see what each reviewer did 
 twocents audit                 # findings in this project, and what came of each
 twocents audit show <id>       # the diff reviewed, the raw answer, what the agent was told, the change that followed
 twocents audit edits           # every reviewed edit, including the ones nobody flagged
-twocents audit stats           # per rule file (or --by advisor): errors, speed, tokens, cost, dropped, fixed, declined, ignored
+twocents audit stats           # per rule file (or --by advisor): errors, speed, tokens, cost, unasked, dropped, fixed, declined, ignored
 ```
 
 Add `--all` for every project, or filter with `--since 7d`, `--session` and `--rule`.
@@ -360,6 +361,37 @@ advisor.run()   # stdio; or advisor.run(http=("127.0.0.1", 7600))
 
 Reviews run at the same time, on threads, so guard any state they share.
 
+### Speaking without being asked
+
+An advisor doesn't have to answer within the review. It can return nothing, keep working, and say something
+when it's ready: after reading more of the code, say, or once it has seen a few edits.
+
+```python
+@advisor.review
+def review(event):
+    def later():
+        with advisor.working(event.session):     # the agent may wait for you at Stop while you work
+            ...                                  # read code, call a model, take your time
+            advisor.say(event.session, Advice.issue("dup", file="app/orders.py", evidence="def load_orders():",
+                                                    text="load_orders() repeats app/io.py's read_all(). Use that."))
+    threading.Thread(target=later, daemon=True).start()
+    return []
+```
+
+In Go, take a `Speaker` from the review's context (`advisorsdk.SpeakerFrom(ctx)`) or from `Advisor.Start`, and call
+`Say` and `Working`. Over MCP, it's two notifications: `notifications/twocents/advice` with `{session, advice}`,
+and `notifications/twocents/status` with `{session, working}`.
+
+- **Who it can speak to:** only sessions it has been sent events from. The advice goes through the same checks
+  as any other: with `file` and `evidence` it's an issue about that line, and it's dropped if the line is gone.
+- **When the agent hears it:** with its next tool call, within the attention budget. If the agent has already
+  finished its turn, the advice waits for the next one. It never wakes the agent.
+- **Stop:** while an advisor says it's working, the agent waits for it before finishing if its findings are
+  `required`. Change that with `stop_waits_for` (`required`, `all` or `none`), or per advisor with `wait_at_stop`.
+  Say you're done (or let the `with` block end) even when you have nothing to say.
+- **How much:** there's no limit by default. `audit stats` shows what each advisor sent unasked (`UNASKED`), and
+  `max_unprompted_per_turn` caps an advisor per request from the user.
+
 For full advisors built on this SDK, see
 [`prior-art`](https://github.com/Kizl/specialists/tree/main/agents/prior-art), which
 sends notes, and [`review`](https://github.com/Kizl/specialists/tree/main/agents/review),
@@ -432,6 +464,9 @@ Other settings, with their defaults. You'll rarely need them:
 | Key | Default | What it does |
 |---|---|---|
 | `max_parallel` | 4 | advisor calls running at once, per project |
+| `stop_waits_for` | `"required"` | which advisors that say they're still working the agent waits for at Stop: `required`, `all` or `none` |
+| `advisors.<name>.wait_at_stop` | (from `stop_waits_for`) | `true` or `false` for this advisor |
+| `advisors.<name>.max_unprompted_per_turn` | 0 (no limit) | most advice this advisor may send unasked, per request from you |
 | `task_start_wait_ms` | 3000 | how long a new request waits for early advice before the agent starts |
 | `consult_wait_ms` | 20000 | how long `consult` waits for answers |
 | `max_diff_chars` | 20000 | longest diff sent to an advisor |

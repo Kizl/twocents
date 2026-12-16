@@ -71,6 +71,8 @@ type project struct {
 	shared    map[string]Advisor   // external advisors, shared across scope sets
 	snapshots map[string]string    // rel path -> content last reviewed
 	sessions  map[string]*session
+	// pushers holds the settings for advice an external advisor sends without being asked.
+	pushers map[Advisor]pushSettings
 	// lastSession is the most recently active session: the fallback route for
 	// calls that arrive without a session id.
 	lastSession string
@@ -91,6 +93,12 @@ type scopeSet struct {
 	sem        chan struct{}
 }
 
+// pushSettings are the user's settings for an advisor that speaks without being asked.
+type pushSettings struct {
+	waitAtStop bool // Stop waits while it says it's working on the session
+	maxPerTurn int  // advice it may send unasked per user request; 0 = no limit
+}
+
 type session struct {
 	id       string
 	told     map[string]bool     // scopes TrustNotice has mentioned
@@ -107,6 +115,11 @@ type session struct {
 	stopKey     string
 	stopBlocked bool
 	stopTurn    int
+
+	heard      map[Advisor]bool       // advisors sent events from this session: only they may speak to it unasked
+	added      map[string][]AddedLine // by file: the lines its last reviewed edit added
+	working    map[Advisor]bool       // advisors that said they are still working on this session
+	unprompted map[string]int         // advice sent unasked since the user's last request, by advisor
 }
 
 // active notes that the agent is working, so a background wait can stand down.
@@ -133,7 +146,7 @@ func (e *Engine) project(root string) *project {
 	p := e.projects[root]
 	if p == nil {
 		p = &project{root: root, scopes: map[string]*scopeSet{}, shared: map[string]Advisor{},
-			snapshots: map[string]string{}, sessions: map[string]*session{}}
+			snapshots: map[string]string{}, sessions: map[string]*session{}, pushers: map[Advisor]pushSettings{}}
 		e.projects[root] = p
 	}
 	return p
@@ -233,6 +246,10 @@ func (e *Engine) scope(p *project, dir string) *scopeSet {
 				continue
 			}
 			p.shared[k] = a
+			if pu, ok := a.(Pusher); ok {
+				p.pushers[a] = pushSettings{waitAtStop: waitsAtStop(cfg.StopWaitsFor, ac), maxPerTurn: ac.MaxUnpromptedPerTurn}
+				pu.SetPush(func(m Push) { e.pushed(p, a, m) })
+			}
 		}
 		sc.sharedKeys = append(sc.sharedKeys, k)
 		sc.advisors = append(sc.advisors, a)
@@ -258,6 +275,7 @@ func (e *Engine) scope(p *project, dir string) *scopeSet {
 				go c.Close()
 			}
 			delete(p.shared, k)
+			delete(p.pushers, a)
 		}
 	}
 	return sc
@@ -273,7 +291,8 @@ func (p *project) session(id string) *session {
 	p.lastSession = id
 	s := p.sessions[id]
 	if s == nil {
-		s = &session{id: id, findings: map[string]*Finding{}}
+		s = &session{id: id, findings: map[string]*Finding{}, heard: map[Advisor]bool{}, added: map[string][]AddedLine{},
+			working: map[Advisor]bool{}, unprompted: map[string]int{}}
 		p.sessions[id] = s
 	}
 	return s
@@ -356,6 +375,7 @@ func (e *Engine) TaskStarted(root, cwd, sessionID, prompt string) string {
 	s := p.session(sessionID)
 	s.active()
 	s.wakes, s.woken = 0, false
+	clear(s.unprompted)
 	e.mu.Unlock()
 	ev := Event{Type: EventTaskStarted, Project: root, Session: sessionID, Prompt: prompt}
 	done := make(chan struct{})
@@ -528,9 +548,13 @@ func (e *Engine) dispatchNotify(p *project, sc *scopeSet, sessionID string, ev E
 	}
 	s.inflight += len(targets)
 	for _, a := range targets {
+		s.heard[a] = true
 		if holds(a, ev) {
 			s.holding++
 		}
+	}
+	if ev.Type == EventFileChanged {
+		s.added[ev.File] = ev.Added
 	}
 	if ev.ID == "" {
 		ev.ID = audit.NewID()
@@ -608,7 +632,7 @@ func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Even
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, f := range found {
-		f.Advisor, f.File = a.Name(), ev.File
+		f.Advisor, f.File, f.Unprompted = a.Name(), ev.File, ev.Type == EventPushed
 		f.Evidence, f.Text = strings.TrimSpace(f.Evidence), strings.TrimSpace(f.Text)
 		drop := func(reason string) {
 			e.auditFinding(p, ev, &f, reason)
@@ -624,9 +648,9 @@ func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Even
 		switch {
 		case f.Evidence != "" && ev.File != "":
 			f.Kind = KindIssue
-			if line, ok := QuotedLine(ev.Added, f.Evidence); ok && ev.Type == EventFileChanged {
+			if line, ok := QuotedLine(ev.Added, f.Evidence); ok && (ev.Type == EventFileChanged || ev.Type == EventPushed) {
 				f.Evidence, f.Line = strings.TrimSpace(line.Text), line.Line
-			} else if f.Enforcement == Required {
+			} else if f.Line = lineOf(p.root, f.File, f.Evidence); f.Enforcement == Required {
 				// A required finding keeps the agent from stopping, so it must point at code this edit wrote.
 				f.Enforcement = Advisory
 				e.logger.Printf("%s/%s: required, but it doesn't quote a line this edit added; passed on as advice", a.Name(), f.Rule)
@@ -654,6 +678,126 @@ func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Even
 		s.findings[f.ID] = &ff
 		e.logger.Printf("ADVICE %s %s/%s %s:%d", f.Kind, f.Advisor, f.Rule, f.File, f.Line)
 	}
+}
+
+// pushed takes what an advisor sent without being asked. It may speak only to a session it has been sent events
+// from. Its advice then goes through the same checks as a review's, and waits for the agent's next tool call or
+// turn: an agent that has stopped is never woken for it.
+func (e *Engine) pushed(p *project, a Advisor, m Push) {
+	e.mu.Lock()
+	if m.Working != nil {
+		for _, s := range p.sessions {
+			if m.Session != "*" && (s.id != m.Session || !s.heard[a]) {
+				continue
+			}
+			if *m.Working {
+				s.working[a] = true
+			} else {
+				delete(s.working, a)
+			}
+		}
+		e.mu.Unlock()
+		return
+	}
+	s := p.sessions[m.Session]
+	if s == nil || !s.heard[a] {
+		e.mu.Unlock()
+		e.logger.Printf("advisor %s spoke to session %q without having been sent anything from it; ignored", a.Name(), m.Session)
+		return
+	}
+	set := p.pushers[a]
+	type group struct {
+		ev    Event
+		found []Finding
+	}
+	groups := map[string]*group{}
+	var files []string
+	over := 0
+	for _, f := range m.Advice {
+		if set.maxPerTurn > 0 && s.unprompted[a.Name()] >= set.maxPerTurn {
+			over++
+			continue
+		}
+		s.unprompted[a.Name()]++
+		file := cleanRel(p.root, f.File)
+		g := groups[file]
+		if g == nil {
+			g = &group{ev: Event{ID: audit.NewID(), Type: EventPushed, Project: p.root, Session: s.id, File: file, Added: s.added[file]}}
+			groups[file] = g
+			files = append(files, file)
+			e.auditEvent(p, g.ev, []Advisor{a})
+		}
+		g.found = append(g.found, f)
+	}
+	e.mu.Unlock()
+	if over > 0 {
+		e.logger.Printf("advisor %s: %d piece(s) of advice over max_unprompted_per_turn; not passed on", a.Name(), over)
+	}
+	for _, file := range files {
+		e.accept(p, nil, s, a, groups[file].ev, groups[file].found)
+	}
+}
+
+// waitsAtStop says whether Stop waits for an advisor that reports it is still working.
+func waitsAtStop(mode string, ac AdvisorConfig) bool {
+	if ac.WaitAtStop != nil {
+		return *ac.WaitAtStop
+	}
+	switch mode {
+	case "all":
+		return true
+	case "none":
+		return false
+	}
+	return ac.Enforcement == Required
+}
+
+// working counts the advisors still working on s that Stop should wait for (all of them if all is set).
+func (p *project) working(s *session, all bool) int {
+	n := 0
+	for a := range s.working {
+		if set, ok := p.pushers[a]; ok && (all || set.waitAtStop) {
+			n++
+		}
+	}
+	return n
+}
+
+// cleanRel turns a path an advisor sent into a repo-relative one, or "" if it isn't a file in the project.
+func cleanRel(root, file string) string {
+	if file == "" {
+		return ""
+	}
+	abs := file
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(root, abs)
+	}
+	rel, err := filepath.Rel(root, abs)
+	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+		return ""
+	}
+	rel = filepath.ToSlash(rel)
+	if internalPath(rel) {
+		return ""
+	}
+	return rel
+}
+
+// lineOf is the number of the first line in file that is evidence, or 0.
+func lineOf(root, file, evidence string) int {
+	if file == "" {
+		return 0
+	}
+	b, err := os.ReadFile(filepath.Join(root, file))
+	if err != nil {
+		return 0
+	}
+	for i, l := range strings.Split(string(b), "\n") {
+		if strings.TrimSpace(l) == strings.TrimSpace(evidence) {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 // QuotedLine finds the added line a reviewer meant. Reviewers sometimes leave
@@ -785,7 +929,7 @@ func rank(f *Finding) int {
 // the agent stop. stopActive is true when the agent is already continuing
 // because of a previous Stop block; then only new findings can block again.
 func (e *Engine) Stop(root, sessionID string, stopActive bool) string {
-	return e.stop(root, sessionID, stopActive, "", func(s *session) int { return s.inflight })
+	return e.stop(root, sessionID, stopActive, "", func(p *project, s *session) int { return s.inflight + p.working(s, true) })
 }
 
 // StopRequired is Stop for a harness that also runs StopRest in the background:
@@ -793,7 +937,7 @@ func (e *Engine) Stop(root, sessionID string, stopActive bool) string {
 // are already in are still delivered, since the agent hasn't left yet. key
 // identifies this stop to StopRest.
 func (e *Engine) StopRequired(root, sessionID string, stopActive bool, key string) string {
-	return e.stop(root, sessionID, stopActive, key, func(s *session) int { return s.holding })
+	return e.stop(root, sessionID, stopActive, key, func(p *project, s *session) int { return s.holding + p.working(s, false) })
 }
 
 // StopRest waits, in the background, for the reviews StopRequired didn't wait
@@ -827,7 +971,13 @@ func (e *Engine) StopRest(root, sessionID, key string) string {
 		return ""
 	}
 	items := e.collectPending(p, s)
-	if len(items) == 0 {
+	asked := 0
+	for _, f := range items {
+		if !f.Unprompted {
+			asked++
+		}
+	}
+	if asked == 0 { // advice sent unasked never wakes the agent: it waits for the next turn
 		return ""
 	}
 	for _, f := range items {
@@ -842,12 +992,12 @@ func (e *Engine) StopRest(root, sessionID, key string) string {
 	return text
 }
 
-func (e *Engine) stop(root, sessionID string, stopActive bool, key string, running func(*session) int) string {
+func (e *Engine) stop(root, sessionID string, stopActive bool, key string, running func(*project, *session) int) string {
 	p := e.project(root)
 	deadline := time.Now().Add(time.Duration(e.scope(p, root).cfg.StopWaitSeconds) * time.Second)
 	for {
 		e.mu.Lock()
-		n := running(p.session(sessionID))
+		n := running(p, p.session(sessionID))
 		e.mu.Unlock()
 		if n == 0 || time.Now().After(deadline) {
 			if n > 0 {

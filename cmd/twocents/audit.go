@@ -201,15 +201,15 @@ func auditCmd(args []string) {
 			fmt.Println("no reviews" + where)
 			return
 		}
-		fmt.Printf("%-24s %7s %6s %6s %8s %8s | %6s %7s %5s | %5s %8s %6s %7s %4s | %s\n", first, "REVIEWS", "ERRORS", "AVG s", "TOKENS", "COST",
-			"RAISED", "DROPPED", "TOLD", "FIXED", "DECLINED", "NEARBY", "IGNORED", "OPEN", "YOUR VERDICTS")
+		fmt.Printf("%-24s %7s %6s %6s %8s %8s | %6s %7s %7s %5s | %5s %8s %6s %7s %4s | %s\n", first, "REVIEWS", "ERRORS", "AVG s", "TOKENS", "COST",
+			"RAISED", "UNASKED", "DROPPED", "TOLD", "FIXED", "DECLINED", "NEARBY", "IGNORED", "OPEN", "YOUR VERDICTS")
 		for _, k := range names {
 			s, avg := st[k], "-"
 			if s.Reviews > 0 {
 				avg = fmt.Sprintf("%.1f", float64(s.Millis)/float64(s.Reviews)/1000)
 			}
-			fmt.Printf("%-24s %7d %6d %6s %8s %8s | %6d %7d %5d | %5d %8d %6d %7d %4d | %d right, %d wrong, %d missed\n", k, s.Reviews, s.Errors, avg, count(s.Tokens), dollars(s.CostUSD),
-				s.Raised, s.Dropped, s.Told, s.Fixed, s.Declined, s.Nearby, s.Ignored, s.Open+s.Unchecked, s.Right, s.Wrong, s.Missed)
+			fmt.Printf("%-24s %7d %6d %6s %8s %8s | %6d %7d %7d %5d | %5d %8d %6d %7d %4d | %d right, %d wrong, %d missed\n", k, s.Reviews, s.Errors, avg, count(s.Tokens), dollars(s.CostUSD),
+				s.Raised, s.Unprompted, s.Dropped, s.Told, s.Fixed, s.Declined, s.Nearby, s.Ignored, s.Open+s.Unchecked, s.Right, s.Wrong, s.Missed)
 		}
 	case "show":
 		if len(pos) != 1 {
@@ -289,9 +289,13 @@ func show(dir string, recs []audit.Record, labels []audit.Label, id string) {
 		if s.Label != nil {
 			fmt.Printf("  you said:   %s %s\n", s.Label.Verdict, s.Label.Note)
 		}
-		fmt.Printf("\n1. WHAT THE REVIEWER SAW (edit %s)\n%s", f.Event, indent(s.Event.Diff+s.Event.Text))
-		fmt.Printf("\n2. WHAT IT ANSWERED\n")
-		printReview(dir, s.Review, audit.RuleFile(f.Rule))
+		if s.Event.Kind == audit.PushedEvent {
+			fmt.Printf("\n1. SENT WITHOUT BEING ASKED\n    the advisor spoke on its own, after earlier events from this session\n")
+		} else {
+			fmt.Printf("\n1. WHAT THE REVIEWER SAW (edit %s)\n%s", f.Event, indent(s.Event.Diff+s.Event.Text))
+			fmt.Printf("\n2. WHAT IT ANSWERED\n")
+			printReview(dir, s.Review, audit.RuleFile(f.Rule))
+		}
 		fmt.Printf("\n3. WHAT THE AGENT WAS TOLD\n")
 		if !s.Told() {
 			fmt.Println("    nothing: it was never delivered")

@@ -28,6 +28,9 @@ type Advisor struct {
 	mu     sync.Mutex
 	client caller
 	events []string
+
+	pushMu sync.Mutex
+	push   func(core.Push) // set by the engine; takes what the advisor sends without being asked
 }
 
 // New starts the advisor process and performs the MCP handshake.
@@ -42,7 +45,7 @@ func New(name, root string, cfg core.AdvisorConfig, logger *log.Logger) (*Adviso
 // NewFromConn is for tests: use an existing transport instead of a process.
 func NewFromConn(name string, cfg core.AdvisorConfig, rwc io.ReadWriteCloser) (*Advisor, error) {
 	a := &Advisor{name: name, cfg: cfg, logger: log.New(io.Discard, "", 0)}
-	c := newClient(rwc, nil)
+	c := newClient(rwc, nil, a.notified)
 	if err := a.handshake(c); err != nil {
 		c.Close()
 		return nil, err
@@ -53,10 +56,11 @@ func NewFromConn(name string, cfg core.AdvisorConfig, rwc io.ReadWriteCloser) (*
 
 func (a *Advisor) start() error {
 	if a.cfg.URL != "" {
-		c := newHTTPCaller(a.cfg.URL, a.cfg.Headers)
+		c := newHTTPCaller(a.cfg.URL, a.cfg.Headers, a.notified)
 		if err := a.handshake(c); err != nil {
 			return fmt.Errorf("advisor %s (%s): %w", a.name, a.cfg.URL, err)
 		}
+		go c.listen() // the stream an HTTP advisor speaks on when nobody asked
 		a.client = c
 		a.logger.Printf("advisor %s connected over HTTP, events %v", a.name, a.events)
 		return nil
@@ -82,7 +86,7 @@ func (a *Advisor) start() error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("advisor %s: %w", a.name, err)
 	}
-	c := newClient(&pipeRWC{stdout, stdin}, cmd)
+	c := newClient(&pipeRWC{stdout, stdin}, cmd, a.notified)
 	if err := a.handshake(c); err != nil {
 		c.Close()
 		return fmt.Errorf("advisor %s: %w", a.name, err)
@@ -219,15 +223,61 @@ func (a *Advisor) Review(ctx context.Context, ev core.Event) ([]core.Finding, er
 			}
 		}
 	}
+	return a.findings(advice), nil
+}
+
+func (a *Advisor) findings(advice []wireAdvice) []core.Finding {
 	out := make([]core.Finding, 0, len(advice))
 	for _, w := range advice {
 		enf := w.Enforcement
 		if a.cfg.Enforcement != "" {
 			enf = a.cfg.Enforcement // the user's setting wins over the advisor's
 		}
-		out = append(out, core.Finding{Rule: w.Rule, Text: w.Text, Evidence: w.Evidence, Enforcement: enf})
+		out = append(out, core.Finding{Rule: w.Rule, Text: w.Text, Evidence: w.Evidence, Enforcement: enf, File: w.File})
 	}
-	return out, nil
+	return out
+}
+
+// Notifications an advisor sends when it has something to say without being asked.
+const (
+	notifyAdvice = "notifications/twocents/advice" // {"session", "advice": [Advice, with "file" if it quotes a line]}
+	notifyStatus = "notifications/twocents/status" // {"session", "working": bool}
+	notifyGone   = ""                              // the connection ended
+)
+
+// SetPush sets where advice sent without being asked goes (core.Pusher).
+func (a *Advisor) SetPush(f func(core.Push)) {
+	a.pushMu.Lock()
+	a.push = f
+	a.pushMu.Unlock()
+}
+
+// notified handles a notification from the advisor.
+func (a *Advisor) notified(method string, params json.RawMessage) {
+	a.pushMu.Lock()
+	push := a.push
+	a.pushMu.Unlock()
+	if push == nil {
+		return
+	}
+	var p struct {
+		Session string       `json:"session"`
+		Advice  []wireAdvice `json:"advice"`
+		Working *bool        `json:"working"`
+	}
+	switch method {
+	case notifyAdvice:
+		if json.Unmarshal(params, &p) == nil && p.Session != "" && len(p.Advice) > 0 {
+			push(core.Push{Session: p.Session, Advice: a.findings(p.Advice)})
+		}
+	case notifyStatus:
+		if json.Unmarshal(params, &p) == nil && p.Session != "" && p.Session != "*" && p.Working != nil {
+			push(core.Push{Session: p.Session, Working: p.Working})
+		}
+	case notifyGone:
+		idle := false
+		push(core.Push{Session: "*", Working: &idle})
+	}
 }
 
 // Close stops the advisor process.
@@ -246,6 +296,7 @@ type wireAdvice struct {
 	Text        string `json:"text"`
 	Evidence    string `json:"evidence"`
 	Enforcement string `json:"enforcement"`
+	File        string `json:"file"` // only in advice sent without being asked: the file Evidence is in
 }
 
 // client is a minimal JSON-RPC 2.0 client over newline-delimited JSON.
@@ -257,6 +308,8 @@ type client struct {
 	pending map[int64]chan rpcResp
 	nextID  atomic.Int64
 	closed  atomic.Bool
+	// onNotify gets the advisor's notifications, then method "" once the connection ends.
+	onNotify func(method string, params json.RawMessage)
 }
 
 type rpcResp struct {
@@ -267,8 +320,8 @@ type rpcResp struct {
 	} `json:"error"`
 }
 
-func newClient(rwc io.ReadWriteCloser, cmd *exec.Cmd) *client {
-	c := &client{rwc: rwc, cmd: cmd, pending: map[int64]chan rpcResp{}}
+func newClient(rwc io.ReadWriteCloser, cmd *exec.Cmd, onNotify func(string, json.RawMessage)) *client {
+	c := &client{rwc: rwc, cmd: cmd, pending: map[int64]chan rpcResp{}, onNotify: onNotify}
 	go c.readLoop()
 	return c
 }
@@ -277,7 +330,9 @@ func (c *client) readLoop() {
 	dec := json.NewDecoder(c.rwc)
 	for {
 		var m struct {
-			ID *int64 `json:"id"`
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
 			rpcResp
 		}
 		if err := dec.Decode(&m); err != nil {
@@ -288,14 +343,30 @@ func (c *client) readLoop() {
 				delete(c.pending, id)
 			}
 			c.mu.Unlock()
+			if c.onNotify != nil {
+				c.onNotify(notifyGone, nil)
+			}
 			return
 		}
-		if m.ID == nil {
-			continue // server notification or request; not used yet
+		if m.Method != "" {
+			if len(m.ID) > 0 { // a request from the advisor: only ping is answered
+				resp := map[string]any{"jsonrpc": "2.0", "id": m.ID, "result": map[string]any{}}
+				if m.Method != "ping" {
+					resp = map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32601, "message": "method not found"}}
+				}
+				c.write(resp)
+			} else if c.onNotify != nil && m.Method != notifyGone {
+				c.onNotify(m.Method, m.Params)
+			}
+			continue
+		}
+		var id int64
+		if json.Unmarshal(m.ID, &id) != nil {
+			continue
 		}
 		c.mu.Lock()
-		ch := c.pending[*m.ID]
-		delete(c.pending, *m.ID)
+		ch := c.pending[id]
+		delete(c.pending, id)
 		c.mu.Unlock()
 		if ch != nil {
 			ch <- m.rpcResp

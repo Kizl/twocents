@@ -76,9 +76,13 @@ type RuleStats struct {
 	Tokens                                            int
 	CostUSD                                           float64 // of the calls that reported one
 	Raised, Dropped, Told                             int
+	Unprompted                                        int // of those raised: sent without being asked
 	Fixed, Declined, Nearby, Ignored, Open, Unchecked int // of those told
 	Right, Wrong, Missed                              int // human labels
 }
+
+// PushedEvent is the event type of advice an advisor sent without being asked.
+const PushedEvent = "advice_pushed"
 
 // Stats summarizes recs per rule file (the part of a rule id before "/").
 func Stats(recs []Record, labels []Label) map[string]*RuleStats {
@@ -105,8 +109,11 @@ func stats(recs []Record, labels []Label, byAdvisor bool) map[string]*RuleStats 
 		}
 		return out[k]
 	}
+	kinds := map[string]string{} // event id -> event type
 	for _, r := range recs {
 		switch r.Type {
+		case TEvent:
+			kinds[r.Event] = r.Kind
 		case TReview:
 			if byAdvisor {
 				s := at(r.Advisor, "")
@@ -134,6 +141,9 @@ func stats(recs []Record, labels []Label, byAdvisor bool) map[string]*RuleStats 
 		case TFinding:
 			s := at(r.Advisor, r.Rule)
 			s.Raised++
+			if kinds[r.Event] == PushedEvent {
+				s.Unprompted++
+			}
 			if r.Decision != Kept {
 				s.Dropped++
 			}
