@@ -1,10 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 (2026-12-16)
+
+Install it with `go install github.com/Kizl/twocents/cmd/twocents@v0.6.0`.
 
 - **`wait_for_advice`:** a new tool for the agent. It waits for advisors still working on the session (up to
   `wait_for_advice_seconds`, default 120) and returns what they found. An advisor can ask the agent to use it, for
   example before it builds something that may already exist. twocents announces it as the `wait_for_advice` capability.
+- **Plans:** when a task starts and any advisor gets what the agent shares (`context_shared`), the agent is asked to
+  share its plan before it writes code, so advisors can point out problems before the code exists.
 - Python SDK: `supports(session, feature)`.
 - **Fixed:** with twocents connected both for the user and in a repo, Claude Code runs every hook twice. twocents now
   answers the first copy and ignores the second, so prompts and edits aren't reviewed twice.

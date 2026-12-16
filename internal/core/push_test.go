@@ -236,3 +236,27 @@ func TestWaitForAdviceWaitsForWorkingAdvisors(t *testing.T) {
 		t.Fatalf("gives up after wait_for_advice_seconds: %s, %q", time.Since(start), out)
 	}
 }
+
+// planner is a talker that also gets what the driving agent shares.
+type planner struct{ talker }
+
+func (*planner) Events() []string { return []string{EventFileChanged, EventContextShared} }
+
+type plannerFactory struct{ p *planner }
+
+func (plannerFactory) Builtin(string, Config) []Advisor { return nil }
+func (f plannerFactory) External(string, string, AdvisorConfig, string) (Advisor, error) {
+	return f.p, nil
+}
+
+func TestTaskStartAsksForThePlanOnlyWhenAnAdvisorReadsIt(t *testing.T) {
+	e, root, _ := pushFixture(t, nil, nil)
+	if out := e.TaskStarted(root, root, "s", "add a cache"); strings.Contains(out, "share your plan") {
+		t.Fatalf("no advisor reads plans, but the agent was asked for one: %q", out)
+	}
+	e = NewEngine(plannerFactory{&planner{talker{seen: make(chan Event, 10)}}}, nil)
+	out := e.TaskStarted(root, root, "s", "add a cache")
+	if !strings.Contains(out, "1 advisor(s) read what you share with share_context") || !strings.Contains(out, "share your plan") {
+		t.Fatalf("the agent wasn't asked for its plan: %q", out)
+	}
+}

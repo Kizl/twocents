@@ -388,7 +388,24 @@ func (e *Engine) TaskStarted(root, cwd, sessionID, prompt string) string {
 		case <-time.After(time.Duration(sc.cfg.TaskStartWaitMs) * time.Millisecond):
 		}
 	}
-	return e.deliver(root, sessionID, "prompt")
+	out := e.deliver(root, sessionID, "prompt")
+	if n := planReaders(sc.advisors); n > 0 {
+		ask := fmt.Sprintf("[twocents] %d advisor(s) read what you share with share_context. If this task means writing code, share your plan "+
+			"before you start: a few sentences on what you'll build and which files will do what. They can point out problems before the code exists.", n)
+		out = strings.TrimSpace(out + "\n\n" + ask)
+	}
+	return out
+}
+
+// planReaders counts the advisors that get what the driving agent shares.
+func planReaders(advisors []Advisor) int {
+	n := 0
+	for _, a := range advisors {
+		if subscribed(a, EventContextShared) {
+			n++
+		}
+	}
+	return n
 }
 
 // clarifyWait is how long the agent waits for advice after the user answers a

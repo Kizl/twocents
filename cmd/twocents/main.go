@@ -34,7 +34,7 @@ import (
 	"github.com/Kizl/twocents/internal/server"
 )
 
-var version = "0.5.0"
+var version = "0.6.0"
 
 func main() {
 	core.Version = version

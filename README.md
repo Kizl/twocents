@@ -263,7 +263,8 @@ writing files by itself. Only install advisors you trust.
 `twocents connect claude` also gives the agent four MCP tools:
 
 - **`share_context(summary)`:** tells advisors what it's doing and why. Advisors use this
-  to avoid false alarms and to give relevant guidance.
+  to avoid false alarms and to give relevant guidance. When any advisor gets what's shared, twocents asks the agent
+  at the start of each task to share its plan before it writes code.
 - **`consult(question)`:** asks advisors a question, and their answers come back as the
   tool result.
 - **`wait_for_advice()`:** waits for advisors still working on the session, and returns what they found. An advisor can
@@ -526,9 +527,9 @@ State lives in `~/.twocents/` (socket, lock, `twocents.log`). Override it with `
 
 ## Status
 
-Early and experimental. 0.5.0 is the first tagged release ([CHANGELOG.md](CHANGELOG.md)). Hook mode (Claude Code; Cursor reads
+Early and experimental. 0.6.0 is the latest tagged release ([CHANGELOG.md](CHANGELOG.md)). Hook mode (Claude Code; Cursor reads
 the same hooks), macOS and Linux. Includes the MCP advisor protocol (stdio and HTTP),
 advisors that speak unasked and hear what came of their findings, task-start advice, the driving agent's tools
-(`share_context`, `consult`, `decline`), user-level advisors, the Python and Go SDKs, `pattern-shift`, advisor
+(`share_context`, `consult`, `wait_for_advice`, `decline`), user-level advisors, the Python and Go SDKs, `pattern-shift`, advisor
 package management, and the audit.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and roadmap.
