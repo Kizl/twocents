@@ -39,7 +39,7 @@ harness ──▶ adapter ──▶ core engine ──▶ advisors
 | Model | `internal/model` | Anthropic Messages API (gateway-aware), Claude Code, or your own command; reports tokens and cost |
 | Audit | `internal/audit` | the JSON Lines record of every event, review, finding, delivery and outcome ([details](#audit-trail)) |
 | Package manager | `internal/pkgmgr` | registry lookup, install, lockfile, updates ([details](#package-management)) |
-| Connect | `internal/connect` | idempotent edits to the harness's settings file |
+| Connect | `internal/connect` | idempotent edits to the harness's settings file and `.mcp.json`; in a repo, plain `twocents` when it's on PATH, so the files can be committed |
 
 ## Event flow (hook mode)
 

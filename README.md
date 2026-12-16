@@ -76,6 +76,11 @@ twocents connect claude    # adds five hook entries to .claude/settings.json
 That's it. The server starts itself on the first hook call and exits when idle.
 Existing skills in `.claude/skills/*/SKILL.md` are enforced too, with no changes.
 
+`connect` also registers twocents's MCP tools in `.mcp.json`. Both files name plain
+`twocents` when it's on your PATH, so you can commit them and they work for teammates who
+have it installed. If it isn't on your PATH, they name the full path and `connect` says so.
+`connect claude --user` sets it up for every project instead, in your own settings.
+
 ## Rules
 
 A rule file is markdown. Frontmatter is optional:

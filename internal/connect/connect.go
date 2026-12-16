@@ -89,6 +89,29 @@ func Claude(settingsPath, exe string, remove bool) error {
 	return os.WriteFile(settingsPath, append(b, '\n'), 0o644)
 }
 
+// Portable is the command to write into files a repo commits: plain "twocents"
+// when that name on PATH is this same binary, so the entries work on a
+// teammate's machine and don't carry this one's home path. Otherwise exe, and
+// false.
+func Portable(exe string) (string, bool) {
+	found, err := exec.LookPath("twocents")
+	if err != nil {
+		return exe, false
+	}
+	if found, err = filepath.EvalSymlinks(found); err != nil {
+		return exe, false
+	}
+	if abs, err := filepath.Abs(found); err == nil {
+		found = abs
+	}
+	a, errA := os.Stat(found)
+	b, errB := os.Stat(exe)
+	if errA != nil || errB != nil || !os.SameFile(a, b) {
+		return exe, false
+	}
+	return "twocents", true
+}
+
 func shellQuote(s string) string {
 	if !strings.ContainsAny(s, " '\"\\$`!*?[](){};&|<>#~") {
 		return s

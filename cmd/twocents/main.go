@@ -178,6 +178,13 @@ func connectCmd(args []string) {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// A repo's settings and .mcp.json are usually committed: write a command that
+	// works on a teammate's machine. User settings keep the full path, which also
+	// works where the harness doesn't load your shell's PATH.
+	portable := false
+	if !user {
+		exe, portable = connect.Portable(exe)
+	}
 	if err := connect.Claude(settings, exe, remove); err != nil {
 		log.Fatal(err)
 	}
@@ -201,6 +208,10 @@ func connectCmd(args []string) {
 		}
 		if !remove {
 			fmt.Println("MCP tools:", mcpPath, "(Claude Code asks once to approve project MCP servers)")
+			if !portable {
+				fmt.Println("note: twocents isn't on your PATH, so these files name", exe+".",
+					"Teammates who use them need twocents at that path; add it to PATH and run connect again to write plain `twocents`.")
+			}
 		}
 	}
 }

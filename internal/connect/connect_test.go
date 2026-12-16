@@ -64,3 +64,43 @@ func TestProjectMCP(t *testing.T) {
 		t.Fatalf("remove: %s", b)
 	}
 }
+
+func TestPortable(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	os.MkdirAll(bin, 0o755)
+	exe := filepath.Join(bin, "twocents")
+	os.WriteFile(exe, []byte("#!/bin/sh\n"), 0o755)
+	other := filepath.Join(dir, "other-twocents")
+	os.WriteFile(other, []byte("#!/bin/sh\n"), 0o755)
+	linked := filepath.Join(dir, "links")
+	os.MkdirAll(linked, 0o755)
+	os.Symlink(exe, filepath.Join(linked, "twocents"))
+
+	for _, c := range []struct {
+		name, path, exe, want string
+		ok                    bool
+	}{
+		{"this binary is on PATH", bin, exe, "twocents", true},
+		{"PATH reaches it through a symlink", linked, exe, "twocents", true},
+		{"a different twocents is on PATH", bin, other, other, false},
+		{"none on PATH", filepath.Join(dir, "empty"), exe, exe, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("PATH", c.path)
+			got, ok := Portable(c.exe)
+			if got != c.want || ok != c.ok {
+				t.Fatalf("Portable(%s) = %q, %v; want %q, %v", c.exe, got, ok, c.want, c.ok)
+			}
+		})
+	}
+
+	// Switching an installed repo to the plain name replaces the old entries.
+	p := filepath.Join(dir, "settings.json")
+	Claude(p, exe, false)
+	Claude(p, "twocents", false)
+	b, _ := os.ReadFile(p)
+	if strings.Contains(string(b), exe) || strings.Count(string(b), "twocents hook claude post-tool-use") != 1 {
+		t.Fatalf("old entries left behind:\n%s", b)
+	}
+}
