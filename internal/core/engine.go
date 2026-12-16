@@ -120,6 +120,7 @@ type session struct {
 	added      map[string][]AddedLine // by file: the lines its last reviewed edit added
 	working    map[Advisor]bool       // advisors that said they are still working on this session
 	unprompted map[string]int         // advice sent unasked since the user's last request, by advisor
+	outbox     map[Advisor][]Event    // finding_outcome events not yet sent, in order; a key means one is being sent
 }
 
 // active notes that the agent is working, so a background wait can stand down.
@@ -292,7 +293,7 @@ func (p *project) session(id string) *session {
 	s := p.sessions[id]
 	if s == nil {
 		s = &session{id: id, findings: map[string]*Finding{}, heard: map[Advisor]bool{}, added: map[string][]AddedLine{},
-			working: map[Advisor]bool{}, unprompted: map[string]int{}}
+			working: map[Advisor]bool{}, unprompted: map[string]int{}, outbox: map[Advisor][]Event{}}
 		p.sessions[id] = s
 	}
 	return s
@@ -632,7 +633,7 @@ func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Even
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, f := range found {
-		f.Advisor, f.File, f.Unprompted = a.Name(), ev.File, ev.Type == EventPushed
+		f.Advisor, f.File, f.Unprompted, f.by = a.Name(), ev.File, ev.Type == EventPushed || ev.Type == EventOutcome, a
 		f.Evidence, f.Text = strings.TrimSpace(f.Evidence), strings.TrimSpace(f.Text)
 		drop := func(reason string) {
 			e.auditFinding(p, ev, &f, reason)
@@ -648,7 +649,7 @@ func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Even
 		switch {
 		case f.Evidence != "" && ev.File != "":
 			f.Kind = KindIssue
-			if line, ok := QuotedLine(ev.Added, f.Evidence); ok && (ev.Type == EventFileChanged || ev.Type == EventPushed) {
+			if line, ok := QuotedLine(ev.Added, f.Evidence); ok && (ev.Type == EventFileChanged || ev.Type == EventPushed || ev.Type == EventOutcome) {
 				f.Evidence, f.Line = strings.TrimSpace(line.Text), line.Line
 			} else if f.Line = lineOf(p.root, f.File, f.Evidence); f.Enforcement == Required {
 				// A required finding keeps the agent from stopping, so it must point at code this edit wrote.

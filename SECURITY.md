@@ -53,8 +53,9 @@ the network. Run it on localhost, or use HTTPS. Keep tokens in environment varia
 (`"Authorization": "Bearer ${TOKEN}"`), not in committed config.
 
 **The driving agent's tools.** `share_context` and `consult` send only what the agent
-writes, and only to advisors you've given `"context"` consent. `decline` sends nothing to
-advisors: the agent's reason is kept in your local audit.
+writes, and only to advisors you've given `"context"` consent. `decline` tells the advisor that
+raised the finding that it was declined, if it subscribes to `finding_outcome`. The agent's reason
+goes with it only if you've given that advisor `"context"` consent; it is always kept in your local audit.
 
 **Failure behavior.** Every error path exits 0 and prints nothing, so a broken twocents
 never blocks the agent.

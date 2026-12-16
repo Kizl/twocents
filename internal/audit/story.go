@@ -84,6 +84,9 @@ type RuleStats struct {
 // PushedEvent is the event type of advice an advisor sent without being asked.
 const PushedEvent = "advice_pushed"
 
+// OutcomeEvent is the event type that tells an advisor what came of its finding. Advice sent in reply is unasked.
+const OutcomeEvent = "finding_outcome"
+
 // Stats summarizes recs per rule file (the part of a rule id before "/").
 func Stats(recs []Record, labels []Label) map[string]*RuleStats {
 	return stats(recs, labels, false)
@@ -141,7 +144,7 @@ func stats(recs []Record, labels []Label, byAdvisor bool) map[string]*RuleStats 
 		case TFinding:
 			s := at(r.Advisor, r.Rule)
 			s.Raised++
-			if kinds[r.Event] == PushedEvent {
+			if k := kinds[r.Event]; k == PushedEvent || k == OutcomeEvent {
 				s.Unprompted++
 			}
 			if r.Decision != Kept {

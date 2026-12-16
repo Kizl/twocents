@@ -151,6 +151,13 @@ decline(finding: "3f9a1c0e7b2d4a61", reason: "upstream rate limiter needs a fixe
 The code stays free of notes to the tooling. Every decline and its reason is in the audit
 (`twocents audit show <id>`), where you can see which advisors are often turned down, and why.
 
+**Advisors hear back.** An advisor that subscribes to `finding_outcome` is told what came of each
+finding it raised: `fixed`, `declined`, `nearby` (the agent edited right next to it), `ignored`
+(still there when the turn ended) or `reopened`. Only the advisor that raised it is told. The agent's reason for
+declining is included only if you share `"context"` with that advisor. An advisor can use this to stop repeating
+advice that was turned down, or to follow up. Anything it says in reply is passed on unasked: with the next
+tool call or turn, never waking the agent.
+
 ## Auditing your reviewers
 
 Every review is recorded on your machine, so you can see what each reviewer did and whether it helped:
@@ -291,7 +298,7 @@ packaged advisors at user level, with a lockfile in `~/.twocents/`.
 |---|---|
 | (default) | diffs of the agent's edits |
 | `"prompt"` | the user's requests (`task_started`) and answers (`task_clarified`) |
-| `"context"` | what the agent chooses to share or ask (`context_shared`, `consult`) |
+| `"context"` | what the agent chooses to share or ask (`context_shared`, `consult`), and its reasons for declining (in `finding_outcome`) |
 
 ## Monorepos and non-git workspaces
 

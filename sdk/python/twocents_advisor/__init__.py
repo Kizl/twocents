@@ -43,7 +43,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Iterable
 
-__all__ = ["Advisor", "Advice", "Event", "AddedLine"]
+__all__ = ["Advisor", "Advice", "Event", "AddedLine", "Outcome"]
 __version__ = "0.4.0"
 
 TASK_STARTED = "task_started"
@@ -60,6 +60,17 @@ class AddedLine:
 
 
 @dataclass
+class Outcome:
+    """finding_outcome: what came of a finding you raised. Advice you return in reply is passed on unasked."""
+    finding: str  # the id the agent was shown
+    rule: str
+    text: str
+    result: str  # fixed, declined, nearby (edited next to it), ignored (still there at the end of the turn) or reopened
+    evidence: str = ""
+    reason: str = ""  # declined: the agent's reason, if the user shares "context" with you
+
+
+@dataclass
 class Event:
     type: str
     project: str = ""
@@ -70,13 +81,18 @@ class Event:
     context: str = ""   # context_shared: what the driving agent chose to tell advisors
     question: str = ""  # consult: what the driving agent asked
     added: list[AddedLine] = field(default_factory=list)
+    outcome: Outcome | None = None  # finding_outcome only
 
     @classmethod
     def from_dict(cls, d: dict) -> "Event":
         added = [AddedLine(int(a.get("line", 0)), a.get("text", "")) for a in d.get("added") or []]
+        o = d.get("outcome")
+        outcome = Outcome(finding=o.get("finding", ""), rule=o.get("rule", ""), text=o.get("text", ""),
+                          result=o.get("result", ""), evidence=o.get("evidence") or "",
+                          reason=o.get("reason") or "") if isinstance(o, dict) else None
         return cls(type=d.get("type", ""), project=d.get("project", ""), session=d.get("session", ""),
                    file=d.get("file") or "", diff=d.get("diff") or "", prompt=d.get("prompt") or "",
-                   context=d.get("context") or "", question=d.get("question") or "", added=added)
+                   context=d.get("context") or "", question=d.get("question") or "", added=added, outcome=outcome)
 
 
 @dataclass

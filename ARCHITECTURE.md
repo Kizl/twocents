@@ -14,8 +14,9 @@
 4. **Disagree openly, in messages.** Every issue ends up resolved, declined over MCP with a
    reason, stale (fixed before it was shown), or still open. The agent disagrees through
    twocents, never through notes written into the code. A decline and its reason go to the
-   audit; the advisor that raised the finding isn't told. Silently ignoring a required finding
-   is not an available outcome.
+   audit, and to the advisor that raised the finding if it subscribes to `finding_outcome`
+   (the reason only with `"context"` consent). Silently ignoring a required finding is not an
+   available outcome.
 5. **Fail open.** If twocents breaks, the agent keeps working without it.
 
 ## Components
@@ -93,6 +94,11 @@ to watch.
 An issue's ID is `hash(advisor, rule, file, evidence)`. A note's or an answer's is
 `hash(kind, advisor, rule, text)`. Dedupe is per session, and an issue that was fixed and
 then reintroduced is reported again.
+
+Each outcome is also sent, as a `finding_outcome` event, to the advisor that raised the finding,
+if it subscribes. Outcomes for one advisor and session are sent one at a time, in order. Nothing
+waits for them: they don't count as reviews in flight, so Stop never waits for one. Advice sent
+in reply is treated like advice sent unasked.
 
 These states are what the engine tracks. The audit records **outcomes**, which
 `twocents audit stats` counts: `fixed` (the line is gone after the agent was told),
@@ -177,6 +183,7 @@ nested `.twocents/` on the way to a directory. Each event uses a chain:
 
 - `file_changed`: the chain for the edited file's directory
 - `task_started`, `task_clarified`, `consult`, `context_shared`: the chain for the session's directory
+- `finding_outcome`: no chain. It goes to the advisor instance that raised the finding
 
 The engine keeps one advisor set per chain:
 
@@ -261,8 +268,9 @@ No version is tagged yet: `go install …@latest` builds the latest commit on `m
   mcpb/npm/pypi, review-gated updates); user-level advisors; HTTP advisors; the Python
   SDK; the driving agent's `share_context`, `consult` and `decline` tools; issue, note
   and answer kinds inferred by the core; the audit and `audit stats`; advisors that speak
-  unasked (push), with Stop waiting for working advisors by setting.
-- **Next:** passing a decline's reason back to the advisor that raised the finding; OCI
+  unasked (push), with Stop waiting for working advisors by setting; `finding_outcome`, so
+  advisors hear what came of their findings, including decline reasons with consent.
+- **Next:** OCI
   images; git-based rule packs; full dependency locking; pre-edit snapshots (accurate
   diffs without git).
 - **Proxy mode:** the same server answers `/v1/messages`. `twocents run -- <agent>`

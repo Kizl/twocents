@@ -1,9 +1,11 @@
 package core
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/Kizl/twocents/internal/audit"
 	"github.com/Kizl/twocents/internal/diff"
@@ -51,6 +53,68 @@ func (e *Engine) auditOutcomeText(p *project, s *session, f *Finding, outcome, e
 	f.outcome = outcome
 	e.Audit.Write(audit.Record{Type: audit.TOutcome, Project: p.root, Session: s.id, Event: event, Finding: f.AuditID,
 		Rule: f.Rule, File: f.File, Outcome: outcome, Diff: d, Text: text})
+	e.tellOutcome(p, s, f, outcome, text)
+}
+
+// tellOutcome sends the advisor that raised f what came of it, if it subscribes. Each advisor gets its outcomes
+// for a session one at a time, in order. They never hold the agent: Stop doesn't wait for them.
+func (e *Engine) tellOutcome(p *project, s *session, f *Finding, outcome, reason string) {
+	a := f.by
+	if a == nil || !subscribed(a, EventOutcome) {
+		return
+	}
+	if outcome != audit.Declined {
+		reason = ""
+	}
+	ev := Event{ID: audit.NewID(), Type: EventOutcome, Project: p.root, Session: s.id, File: f.File, Added: s.added[f.File],
+		Outcome: &Outcome{Finding: f.ID, Rule: f.Rule, Text: f.Text, Evidence: f.Evidence, Result: outcome, Reason: reason}}
+	e.auditEvent(p, ev, []Advisor{a})
+	q, sending := s.outbox[a]
+	s.outbox[a] = append(q, ev)
+	if !sending {
+		go e.sendOutcomes(p, s, a)
+	}
+}
+
+func (e *Engine) sendOutcomes(p *project, s *session, a Advisor) {
+	for {
+		e.mu.Lock()
+		q := s.outbox[a]
+		if len(q) == 0 {
+			delete(s.outbox, a)
+			e.mu.Unlock()
+			return
+		}
+		ev := q[0]
+		s.outbox[a] = q[1:]
+		e.mu.Unlock()
+		e.review(p, s, a, ev)
+	}
+}
+
+// review sends ev to a outside the usual dispatch: nothing waits for it. What a says back is accepted as usual.
+func (e *Engine) review(p *project, s *session, a Advisor, ev Event) {
+	defer func() {
+		if r := recover(); r != nil {
+			e.logger.Printf("advisor %s panicked: %v", a.Name(), r)
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	ctx, modelCalls := WithCalls(ctx)
+	ctx = context.WithValue(ctx, reportKey{}, func(found []Finding) { e.accept(p, nil, s, a, ev, found) })
+	start := time.Now()
+	found, err := a.Review(ctx, ev)
+	rec := audit.Record{Type: audit.TReview, Project: p.root, Session: ev.Session, Event: ev.ID, File: ev.File,
+		Advisor: a.Name(), Millis: time.Since(start).Milliseconds(), Calls: modelCalls()}
+	if err != nil {
+		rec.Error = err.Error()
+		e.logger.Printf("advisor %s on %s: %v", a.Name(), ev.Type, err)
+	}
+	e.Audit.Write(rec)
+	if err == nil {
+		e.accept(p, nil, s, a, ev, found)
+	}
 }
 
 // auditEdit links an edit to the delivered findings it settled or brought back.

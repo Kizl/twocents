@@ -19,6 +19,9 @@ const (
 	// The driving agent asked advisors a question (consult tool) and waits for answers.
 	EventConsult = "consult"
 	EventTurnEnd = "turn_end" // reserved
+	// What came of a finding the advisor raised: fixed, declined, nearby, ignored or reopened. Sent only to that
+	// advisor, if it subscribes. It never holds the agent at Stop, and advice sent in reply counts as unasked.
+	EventOutcome = audit.OutcomeEvent
 	// EventPushed is never sent to advisors: it is the audit event for advice an advisor sent without being asked.
 	EventPushed = audit.PushedEvent
 )
@@ -50,6 +53,17 @@ type Event struct {
 	Prompt   string      `json:"prompt,omitempty"`   // task_started: the request; task_clarified: the questions and answers
 	Context  string      `json:"context,omitempty"`  // context_shared only
 	Question string      `json:"question,omitempty"` // consult only
+	Outcome  *Outcome    `json:"outcome,omitempty"`  // finding_outcome only
+}
+
+// Outcome is what came of one finding, as sent to the advisor that raised it. File is the event's.
+type Outcome struct {
+	Finding  string `json:"finding"`            // the id the agent was shown
+	Rule     string `json:"rule"`               // as the advisor named it
+	Text     string `json:"text"`               // what the advisor said
+	Evidence string `json:"evidence,omitempty"` // the line it was about
+	Result   string `json:"result"`             // fixed, declined, nearby, ignored or reopened
+	Reason   string `json:"reason,omitempty"`   // declined: the agent's reason, if the user shares context with the advisor
 }
 
 // AddedLine is a line introduced by the change, with its new-file line number.
@@ -78,7 +92,8 @@ type Finding struct {
 	// agent's next tool call or turn, and never wakes an agent that has stopped.
 	Unprompted bool `json:"unprompted,omitempty"`
 
-	outcome string // last outcome written to the audit log
+	outcome string  // last outcome written to the audit log
+	by      Advisor // the advisor that raised it, told what came of it
 }
 
 // Finding states.

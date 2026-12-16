@@ -166,6 +166,11 @@ func (a *Advisor) Review(ctx context.Context, ev core.Event) ([]core.Finding, er
 	if !a.allowed(ev.Type) {
 		return nil, nil // defense in depth: never send what the user hasn't shared
 	}
+	if ev.Outcome != nil && !a.cfg.Shares("context") {
+		o := *ev.Outcome
+		o.Reason = "" // the agent's own words, like what it shares
+		ev.Outcome = &o
+	}
 	a.mu.Lock()
 	c := a.client
 	if c == nil || c.dead() {

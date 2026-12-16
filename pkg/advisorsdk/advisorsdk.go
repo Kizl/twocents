@@ -56,6 +56,9 @@ const (
 	// Consult: Question is what the driving agent asked; any advice you return is your answer.
 	// Only sent if the user shares "context" with this advisor.
 	Consult = "consult"
+	// FindingOutcome: Outcome says what came of a finding you raised (File is its file). Advice you return is
+	// passed on unasked: with the agent's next tool call or turn, never waking it.
+	FindingOutcome = "finding_outcome"
 )
 
 // Event is what twocents sends to an advisor.
@@ -69,6 +72,17 @@ type Event struct {
 	Prompt   string      `json:"prompt,omitempty"`
 	Context  string      `json:"context,omitempty"`
 	Question string      `json:"question,omitempty"`
+	Outcome  *Outcome    `json:"outcome,omitempty"` // FindingOutcome only
+}
+
+// Outcome is what came of a finding you raised.
+type Outcome struct {
+	Finding  string `json:"finding"` // the id the agent was shown
+	Rule     string `json:"rule"`
+	Text     string `json:"text"`
+	Evidence string `json:"evidence,omitempty"`
+	Result   string `json:"result"`           // fixed, declined, nearby (edited next to it), ignored (still there at the end of the turn) or reopened
+	Reason   string `json:"reason,omitempty"` // declined: the agent's reason, if the user shares "context" with you
 }
 
 // AddedLine is a line introduced by a change.
