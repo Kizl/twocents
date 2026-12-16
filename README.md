@@ -4,6 +4,11 @@
 
 *Advisors give their two cents while your coding agent works. It decides what to do with them.*
 
+![A real Claude Code session: advisors flag three issues, the agent fixes one and declines two with reasons, and the audit records the outcome.](docs/demo.gif)
+
+<sub>A replay of a real session, about 30 seconds. [MP4](docs/demo.mp4) · rendered by
+[`scripts/demo/render.py`](scripts/demo/render.py)</sub>
+
 Twocents runs pluggable advisors next to your coding agent (Claude Code, Cursor, and
 others over time). Advisors see what the agent is doing as it happens: the user's
 request, each edit, and the end of each turn. They speak up only when they have
