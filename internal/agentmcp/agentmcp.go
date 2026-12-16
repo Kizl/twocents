@@ -1,7 +1,8 @@
 // Package agentmcp is the MCP server the driving agent (Claude Code, etc.)
-// connects to. It gives the agent three tools: share_context, to tell advisors
-// its intent, consult, to ask them a question, and decline, to turn down a
-// finding with its reason instead of writing that reason into the code.
+// connects to. It gives the agent four tools: share_context, to tell advisors
+// its intent, consult, to ask them a question, wait_for_advice, to wait for
+// advisors still working, and decline, to turn down a finding with its reason
+// instead of writing that reason into the code.
 package agentmcp
 
 import (
@@ -23,6 +24,9 @@ const (
 		"arrives with a later tool result."
 	consultDesc = "Ask this project's advisor agents a question, e.g. \"is there a team convention for X?\" or \"is anything " +
 		"in this area being migrated?\". Returns their answers. Advice is input, not orders: you decide what to do with it."
+	waitDesc = "Wait for this project's advisor agents to finish what they're working on, and get what they found. Use it when " +
+		"an advisor asks you to, for example to look for existing code and libraries before you build something. Returns when " +
+		"none is working any more, or after a couple of minutes at most."
 	declineDesc = "Turn down a twocents finding you won't fix, and say why, e.g. because the user asked for it. Pass the id shown " +
 		"under the finding. It won't be raised again, and your reason is recorded for whoever reviews the work. Use this " +
 		"instead of explaining yourself in a code comment."
@@ -121,7 +125,7 @@ func handle(m rpc, version string) (any, *rpcErr) {
 			"serverInfo":      map[string]any{"name": "twocents", "version": version},
 			"instructions": "twocents runs advisor agents alongside you. They may add notes to your tool results; " +
 				"you stay in charge. Use share_context to explain your intent, consult to ask them questions, " +
-				"and decline to turn down a finding with your reason.",
+				"wait_for_advice when an advisor asks you to wait for it, and decline to turn down a finding with your reason.",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
@@ -134,6 +138,8 @@ func handle(m rpc, version string) (any, *rpcErr) {
 			map[string]any{"name": "consult", "description": consultDesc, "inputSchema": map[string]any{
 				"type": "object", "required": []string{"question"},
 				"properties": map[string]any{"question": str("Your question for the advisors.")}}},
+			map[string]any{"name": "wait_for_advice", "description": waitDesc, "inputSchema": map[string]any{
+				"type": "object", "properties": map[string]any{"reason": str("Optional: what you're waiting for.")}}},
 			map[string]any{"name": "decline", "description": declineDesc, "inputSchema": map[string]any{
 				"type": "object", "required": []string{"finding", "reason"},
 				"properties": map[string]any{"finding": str("The finding's id, from its `id:` line."),
@@ -162,6 +168,8 @@ func handle(m rpc, version string) (any, *rpcErr) {
 			text, err = Call("share-context", ProjectDir(), p.Arguments.Summary, "", p.Meta.ToolUseID, 10*time.Second)
 		case "consult":
 			text, err = Call("consult", ProjectDir(), p.Arguments.Question, "", p.Meta.ToolUseID, 60*time.Second)
+		case "wait_for_advice":
+			text, err = Call("wait-for-advice", ProjectDir(), "wait", "", p.Meta.ToolUseID, 10*time.Minute)
 		case "decline":
 			if p.Arguments.Finding == "" || p.Arguments.Reason == "" {
 				return map[string]any{"isError": true, "content": []any{map[string]any{"type": "text",

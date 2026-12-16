@@ -614,6 +614,8 @@ func viaText(via string) string {
 		return "before it started"
 	case "consult":
 		return "in reply to its question"
+	case "wait":
+		return "when it waited for advisors"
 	}
 	return "after a tool call"
 }

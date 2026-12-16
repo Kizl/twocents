@@ -157,8 +157,10 @@ type Holder interface {
 var Version = "dev"
 
 // Capabilities is what twocents tells advisors it supports when they connect, under capabilities.experimental.twocents:
-// advice and status (an advisor may speak unasked, and say it's working), and outcomes (finding_outcome events).
-var Capabilities = map[string]any{"advice": map[string]any{}, "status": map[string]any{}, "outcomes": map[string]any{}}
+// advice and status (an advisor may speak unasked, and say it's working), outcomes (finding_outcome events), and
+// wait_for_advice (the agent has a tool to wait for working advisors, so an advisor may ask it to).
+var Capabilities = map[string]any{"advice": map[string]any{}, "status": map[string]any{}, "outcomes": map[string]any{},
+	"wait_for_advice": map[string]any{}}
 
 type Push struct {
 	Session string

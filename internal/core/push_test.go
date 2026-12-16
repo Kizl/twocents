@@ -210,3 +210,29 @@ func TestPushedRequiredMustQuoteAnAddedLine(t *testing.T) {
 		t.Fatalf("required only for a line the session's edit added: %v", got)
 	}
 }
+
+func TestWaitForAdviceWaitsForWorkingAdvisors(t *testing.T) {
+	e, root, tk := pushFixture(t, map[string]any{"wait_for_advice_seconds": 1}, nil)
+	tk.edited(t, e, root, "s", "x = 1\n")
+	if out := e.WaitForAdvice(root, "s"); !strings.Contains(out, "Go ahead") {
+		t.Fatalf("nobody working, nothing new: %q", out)
+	}
+
+	tk.working("s", true)
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		tk.say("s", Finding{Rule: "lib", Text: "Use the existing retry helper."})
+		tk.working("s", false)
+	}()
+	start := time.Now()
+	out := e.WaitForAdvice(root, "s")
+	if !strings.Contains(out, "existing retry helper") || time.Since(start) < 250*time.Millisecond || time.Since(start) > 900*time.Millisecond {
+		t.Fatalf("waited %s for the advisor, got %q", time.Since(start), out)
+	}
+
+	tk.working("s", true) // and never finishes
+	start = time.Now()
+	if out := e.WaitForAdvice(root, "s"); !strings.Contains(out, "still working") || time.Since(start) > 1500*time.Millisecond {
+		t.Fatalf("gives up after wait_for_advice_seconds: %s, %q", time.Since(start), out)
+	}
+}

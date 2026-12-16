@@ -260,12 +260,15 @@ Advisors only send messages. twocents has no way for an advisor to change a file
 agent decides what to do with it. An external advisor is still a program running as you, so twocents can't stop one from
 writing files by itself. Only install advisors you trust.
 
-`twocents connect claude` also gives the agent three MCP tools:
+`twocents connect claude` also gives the agent four MCP tools:
 
 - **`share_context(summary)`:** tells advisors what it's doing and why. Advisors use this
   to avoid false alarms and to give relevant guidance.
 - **`consult(question)`:** asks advisors a question, and their answers come back as the
   tool result.
+- **`wait_for_advice()`:** waits for advisors still working on the session, and returns what they found. An advisor can
+  ask the agent to use it, for example to hear about existing libraries before it builds its own. It waits at most
+  `wait_for_advice_seconds` (120).
 - **`decline(finding, reason)`:** turns down a finding the agent won't fix, and says why.
 
 Advice is input, not orders. The agent can decline any finding, giving its reason. The only
@@ -471,6 +474,7 @@ Other settings, with their defaults. You'll rarely need them:
 | Key | Default | What it does |
 |---|---|---|
 | `max_parallel` | 4 | advisor calls running at once, per project |
+| `wait_for_advice_seconds` | 120 | the most the agent's `wait_for_advice` tool waits for advisors still working |
 | `stop_waits_for` | `"required"` | which advisors that say they're still working the agent waits for at Stop: `required`, `all` or `none` |
 | `advisors.<name>.wait_at_stop` | (from `stop_waits_for`) | `true` or `false` for this advisor |
 | `advisors.<name>.max_unprompted_per_turn` | 0 (no limit) | most advice this advisor may send unasked, per request from you |

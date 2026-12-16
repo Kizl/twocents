@@ -281,6 +281,8 @@ func (s *Server) agentTool(w http.ResponseWriter, r *http.Request) {
 		resp.Text = s.Engine.Consult(root, req.ProjectDir, session, req.Text)
 	case "decline":
 		resp.Text = s.Engine.Decline(root, session, req.Finding, req.Text)
+	case "wait-for-advice":
+		resp.Text = s.Engine.WaitForAdvice(root, session)
 	default:
 		http.Error(w, "unknown action", 404)
 		return

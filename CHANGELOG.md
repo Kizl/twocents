@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **`wait_for_advice`:** a new tool for the agent. It waits for advisors still working on the session (up to
+  `wait_for_advice_seconds`, default 120) and returns what they found. An advisor can ask the agent to use it, for
+  example before it builds something that may already exist. twocents announces it as the `wait_for_advice` capability.
+- Python SDK: `supports(session, feature)`.
+
 ## 0.5.0 (2026-12-16)
 
 The first tagged release. Install it with `go install github.com/Kizl/twocents/cmd/twocents@v0.5.0`.

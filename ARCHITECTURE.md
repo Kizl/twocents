@@ -146,7 +146,8 @@ An external advisor is an MCP server (stdio) with one tool, `review`:
 - **Overrides:** the user's per-advisor `enforcement` setting wins over the advisor's own.
 - **Speaking unasked:** the advisor sends `notifications/twocents/advice` with
   `{"session", "advice": [Advice]}`, where Advice may add `"file"`, and
-  `notifications/twocents/status` with `{"session", "working": bool}`. Over HTTP, these come
+  `notifications/twocents/status` with `{"session", "working": bool}`. twocents lists what it supports under
+  `capabilities.experimental.twocents` when it connects (`advice`, `status`, `outcomes`, `wait_for_advice`). Over HTTP, these come
   on the GET event stream twocents keeps open (a 405 means the advisor never pushes).
 - **Lifecycle:** advisor processes start when a project is first seen, restart once on
   crash, and stop when the config changes.
@@ -155,7 +156,9 @@ An external advisor is an MCP server (stdio) with one tool, `review`:
 
 `twocents mcp` is an MCP server that Claude Code launches. `connect` registers it in
 `.mcp.json`, or at user scope through `claude mcp add`. It exposes three tools:
-`share_context` and `consult`, which become `context_shared` and `consult` events, and
+`wait_for_advice`, which waits (up to `wait_for_advice_seconds`) until no advisor says it's working on the session and
+no review is in flight, then delivers what came in. Advisors use it to ask the agent to hold off, such as before it
+builds something that may already exist. Also `share_context` and `consult`, which become `context_shared` and `consult` events, and
 `decline`, which turns down a finding by id, with a reason.
 
 Notes sent in reply to a consult are answers, and are returned as the tool result.

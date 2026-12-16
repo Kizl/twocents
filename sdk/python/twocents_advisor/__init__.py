@@ -140,12 +140,17 @@ class Advisor:
 
     # --- speaking without being asked ------------------------------------------
 
+    def supports(self, session: str, feature: str) -> bool:
+        """Whether the twocents that sent this session's events said it supports feature: "advice", "status",
+        "outcomes" or "wait_for_advice" (the coding agent has a tool to wait for advisors still working)."""
+        with self._lock:
+            caps = self._hosts.get(self._route.get(session, ""), {}) if self._http else self._host
+        return isinstance(((caps.get("experimental") or {}).get("twocents") or {}).get(feature), dict)
+
     def can_say(self, session: str) -> bool:
         """Whether the twocents that sent this session's events takes advice sent unasked. An older one drops it:
         an advisor that would rather answer late than not at all can then do its work within the review."""
-        with self._lock:
-            caps = self._hosts.get(self._route.get(session, ""), {}) if self._http else self._host
-        return isinstance(((caps.get("experimental") or {}).get("twocents") or {}).get("advice"), dict)
+        return self.supports(session, "advice")
 
     def say(self, session: str, *advice: Advice) -> bool:
         """Send advice to a session you have had events from, whenever it's ready. Returns whether it could be sent."""

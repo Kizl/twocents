@@ -18,12 +18,14 @@ type Config struct {
 	StopWaitSeconds int `json:"stop_wait_seconds"` // how long Stop waits for in-flight reviews
 	// StopWaitsFor says which advisors that report they are still working make Stop wait for them: "required"
 	// (those whose findings the user made required), "all", or "none". An advisor's wait_at_stop overrides it.
-	StopWaitsFor    string      `json:"stop_waits_for"`
-	TaskStartWaitMs int         `json:"task_start_wait_ms"` // how long a new task waits for early advice
-	ConsultWaitMs   int         `json:"consult_wait_ms"`    // how long consult waits for answers
-	MaxDiffChars    int         `json:"max_diff_chars"`
-	Rules           RulesConfig `json:"rules"`
-	Model           ModelConfig `json:"model"`
+	StopWaitsFor    string `json:"stop_waits_for"`
+	TaskStartWaitMs int    `json:"task_start_wait_ms"` // how long a new task waits for early advice
+	ConsultWaitMs   int    `json:"consult_wait_ms"`    // how long consult waits for answers
+	// WaitForAdviceSeconds caps how long the agent's wait_for_advice tool waits for working advisors.
+	WaitForAdviceSeconds int         `json:"wait_for_advice_seconds"`
+	MaxDiffChars         int         `json:"max_diff_chars"`
+	Rules                RulesConfig `json:"rules"`
+	Model                ModelConfig `json:"model"`
 	// Advisors are external MCP servers, keyed by name, in the same shape as an
 	// mcpServers entry plus twocents-specific consent and enforcement settings.
 	Advisors map[string]AdvisorConfig `json:"advisors"`
@@ -106,13 +108,14 @@ func (a AdvisorConfig) Shares(kind string) bool {
 // DefaultConfig returns the built-in defaults.
 func DefaultConfig() Config {
 	return Config{
-		MaxParallel:     4,
-		MaxPerDelivery:  5,
-		StopWaitSeconds: 90,
-		StopWaitsFor:    Required,
-		TaskStartWaitMs: 3000,
-		ConsultWaitMs:   20000,
-		MaxDiffChars:    20000,
+		MaxParallel:          4,
+		MaxPerDelivery:       5,
+		StopWaitSeconds:      90,
+		StopWaitsFor:         Required,
+		TaskStartWaitMs:      3000,
+		ConsultWaitMs:        20000,
+		WaitForAdviceSeconds: 120,
+		MaxDiffChars:         20000,
 		Rules: RulesConfig{
 			Dirs:               []string{".twocents/rules", ".claude/skills"},
 			MaxRulesPerEvent:   8,

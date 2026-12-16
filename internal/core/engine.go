@@ -462,6 +462,36 @@ func (e *Engine) Consult(root, cwd, sessionID, question string) string {
 	return out
 }
 
+// WaitForAdvice is the agent choosing to wait for advisors before it goes on, usually because one asked it to: it
+// returns once no advisor is working on the session and no review is in flight, or after wait_for_advice_seconds,
+// with whatever advice came in.
+func (e *Engine) WaitForAdvice(root, sessionID string) string {
+	p := e.project(root)
+	sc := e.scope(p, root)
+	sid := e.resolveSession(p, sessionID)
+	limit := time.Duration(sc.cfg.WaitForAdviceSeconds) * time.Second
+	start, busy := time.Now(), 0
+	for {
+		e.mu.Lock()
+		s := p.session(sid)
+		busy = s.inflight + p.working(s, true)
+		e.mu.Unlock()
+		if busy == 0 || time.Since(start) >= limit {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	out := strings.TrimSuffix(e.deliver(root, sid, "wait"), toolHint)
+	if busy > 0 {
+		return strings.TrimSpace(out + fmt.Sprintf("\n\n[twocents] Advisors are still working after %s. Carry on: what they find will reach you "+
+			"with a later tool call.", time.Since(start).Round(time.Second)))
+	}
+	if out == "" {
+		return "[twocents] No advisor is working on this session, and none has anything new for you. Go ahead."
+	}
+	return out
+}
+
 // Decline records that the driving agent turned a finding down, and why. A declined finding is not raised again,
 // at Stop or otherwise, and its reason goes to the audit log, where people judge both the agent and the advisor.
 func (e *Engine) Decline(root, sessionID, id, reason string) string {
@@ -1046,7 +1076,7 @@ func (e *Engine) stop(root, sessionID string, stopActive bool, key string, runni
 }
 
 const toolHint = "\n(If you have twocents's MCP tools: `share_context` tells advisors your intent; `consult` asks them a question; " +
-	"`decline` turns down a finding.)\n"
+	"`wait_for_advice` waits for advisors still working; `decline` turns down a finding.)\n"
 
 // Format renders advice as self-describing steering text, so the agent needs no
 // prior instructions (no AGENTS.md edits) to understand or answer it.
