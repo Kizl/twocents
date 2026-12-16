@@ -15,7 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/Kizl/skill-issue/internal/core"
+	"github.com/Kizl/twocents/internal/core"
 )
 
 // Advisor adapts an MCP advisor process to core.Advisor.
@@ -66,7 +66,7 @@ func (a *Advisor) start() error {
 	}
 	cmd := exec.Command(a.cfg.Command, a.cfg.Args...)
 	cmd.Dir = a.root
-	cmd.Env = append(os.Environ(), "SKILL_ISSUE_DISABLE=1")
+	cmd.Env = append(os.Environ(), "TWOCENTS_DISABLE=1")
 	for k, v := range a.cfg.Env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
@@ -97,7 +97,7 @@ func (a *Advisor) handshake(c caller) error {
 	if _, err := c.call(ctx, "initialize", map[string]any{
 		"protocolVersion": "2025-06-18",
 		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "skill-issue", "version": "0.2"},
+		"clientInfo":      map[string]any{"name": "twocents", "version": "0.2"},
 	}); err != nil {
 		return fmt.Errorf("initialize: %w", err)
 	}

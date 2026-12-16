@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Kizl/skill-issue/internal/audit"
-	"github.com/Kizl/skill-issue/internal/diff"
+	"github.com/Kizl/twocents/internal/audit"
+	"github.com/Kizl/twocents/internal/diff"
 )
 
 // These write the audit trail. All are called with e.mu held, so records appear

@@ -54,8 +54,8 @@ func TestAdviceMayPointToAnHTTPSLink(t *testing.T) {
 func TestConsultSaysWhenAnAnswerIsStillComing(t *testing.T) {
 	e, l := links("https://example.com/queue")
 	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, ".skill-issue"), 0o755)
-	os.WriteFile(filepath.Join(root, ".skill-issue/config.json"), []byte(`{"consult_wait_ms": 50}`), 0o644)
+	os.MkdirAll(filepath.Join(root, ".twocents"), 0o755)
+	os.WriteFile(filepath.Join(root, ".twocents/config.json"), []byte(`{"consult_wait_ms": 50}`), 0o644)
 	if out := e.Consult(root, "", "s", "what exists?"); !strings.Contains(out, "still working") || strings.Contains(out, "nothing concrete") {
 		t.Fatalf("got %q", out)
 	}

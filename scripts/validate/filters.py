@@ -76,7 +76,7 @@ def suite(out, http):
         s2 = b.hook("stop", "stop", stop_hook_active=True)[0]
         c("Stop re-raises an open required finding, not the advisory one", rules_in(s1) == ["req"], s1[:120])
         c("Stop does not loop when already continuing", not s2, s2[:120])
-        b.edit("i.py", "i = 1  # EMIT req  # skill-issue: allow req - fixed interval needed\nj = 1  # EMIT adv\n", "stop")
+        b.edit("i.py", "i = 1  # EMIT req  # twocents: allow req - fixed interval needed\nj = 1  # EMIT adv\n", "stop")
         b.settle()
         s3 = b.hook("stop", "stop", stop_hook_active=False)[0]
         st = {f["rule"]: f["state"] for f in b.findings("stop") if f["rule"] == "req"}
@@ -126,7 +126,7 @@ def unavailable(out):
     b = Box(out)
     b.write("a.py", "a = 1\n")
     (b.dir / "file").write_text("")
-    b.env["SKILL_ISSUE_HOME"] = str(b.dir / "file")  # a file, so the server can never start
+    b.env["TWOCENTS_HOME"] = str(b.dir / "file")  # a file, so the server can never start
     for ev in ("user-prompt-submit", "pre-tool-use", "post-tool-use", "stop"):
         txt, rc, dt = b.hook(ev, tool_name="Write", tool_input={"file_path": str(b.repo / "a.py")}, prompt="hi")
         check(f"server cannot start: {ev} exits 0 and says nothing", rc == 0 and not txt and dt < 5, f"{rc} {txt[:80]} {dt:.1f}s")

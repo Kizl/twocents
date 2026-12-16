@@ -9,8 +9,8 @@ import (
 	"slices"
 )
 
-// Config is layered from ~/.skill-issue/config.json, the repo's
-// .skill-issue/config.json and any nested .skill-issue/ folders on the way to
+// Config is layered from ~/.twocents/config.json, the repo's
+// .twocents/config.json and any nested .twocents/ folders on the way to
 // the edited file. Every field is optional.
 type Config struct {
 	Threshold       float64     `json:"threshold"`          // min confidence to deliver
@@ -23,7 +23,7 @@ type Config struct {
 	Rules           RulesConfig `json:"rules"`
 	Model           ModelConfig `json:"model"`
 	// Advisors are external MCP servers, keyed by name, in the same shape as an
-	// mcpServers entry plus skill-issue-specific consent and enforcement settings.
+	// mcpServers entry plus twocents-specific consent and enforcement settings.
 	Advisors map[string]AdvisorConfig `json:"advisors"`
 	// Registry is the MCP Registry used for packaged advisors (default: the official one).
 	Registry string `json:"registry,omitempty"`
@@ -32,7 +32,7 @@ type Config struct {
 	Audit AuditConfig `json:"audit"`
 
 	// Origins records the scope directory each advisor was configured in
-	// (the user's Home() or a .skill-issue/ folder); its lockfile lives there.
+	// (the user's Home() or a .twocents/ folder); its lockfile lives there.
 	Origins map[string]string `json:"-"`
 	// ScopeDirs is the chain this config was loaded from, lowest priority first.
 	ScopeDirs []string `json:"-"`
@@ -40,14 +40,14 @@ type Config struct {
 	Untrusted []string `json:"-"`
 }
 
-// Home is skill-issue's per-user directory ($SKILL_ISSUE_HOME or ~/.skill-issue).
+// Home is twocents's per-user directory ($TWOCENTS_HOME or ~/.twocents).
 // It holds the user-level config.json and advisors.lock, the socket and the cache.
 func Home() string {
-	if h := os.Getenv("SKILL_ISSUE_HOME"); h != "" {
+	if h := os.Getenv("TWOCENTS_HOME"); h != "" {
 		return h
 	}
 	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".skill-issue")
+	return filepath.Join(home, ".twocents")
 }
 
 // AuditConfig configures the audit log under Home()/audit.
@@ -77,7 +77,7 @@ type ModelConfig struct {
 type AdvisorConfig struct {
 	URL         string            `json:"url,omitempty"`     // a running advisor over MCP streamable HTTP
 	Headers     map[string]string `json:"headers,omitempty"` // for url advisors; ${VAR} expands from the environment
-	Package     string            `json:"package,omitempty"` // registry name; installed and locked by `skill-issue add`
+	Package     string            `json:"package,omitempty"` // registry name; installed and locked by `twocents add`
 	Update      string            `json:"update,omitempty"`  // pin | patch | minor | latest (default pin)
 	Command     string            `json:"command"`
 	Args        []string          `json:"args"`
@@ -108,7 +108,7 @@ func DefaultConfig() Config {
 		ConsultWaitMs:   20000,
 		MaxDiffChars:    20000,
 		Rules: RulesConfig{
-			Dirs:               []string{".skill-issue/rules", ".claude/skills"},
+			Dirs:               []string{".twocents/rules", ".claude/skills"},
 			MaxRulesPerEvent:   8,
 			DefaultEnforcement: Advisory,
 		},
@@ -122,7 +122,7 @@ func DefaultConfig() Config {
 }
 
 // LoadConfig loads the config for the repo root: the user's config, then the
-// repo's .skill-issue/config.json.
+// repo's .twocents/config.json.
 func LoadConfig(root string) (Config, error) {
 	return LoadConfigChain(ScopeChain(root, root))
 }

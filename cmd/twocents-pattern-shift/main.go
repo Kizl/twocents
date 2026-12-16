@@ -1,9 +1,9 @@
-// Command skill-issue-pattern-shift is an advisor for codebases in the middle of
+// Command twocents-pattern-shift is an advisor for codebases in the middle of
 // moving from one pattern to another. Existing code mostly shows the old
 // pattern, so an agent that learns from the code will copy it. This advisor
 // knows the direction of travel.
 //
-// Shifts are declared in <repo>/.skill-issue/shifts/*.md:
+// Shifts are declared in <repo>/.twocents/shifts/*.md:
 //
 //	---
 //	name: http-client
@@ -22,8 +22,8 @@
 // Policy: new code must use the new pattern; existing code is not touched
 // unless the user asks. Only added lines are ever flagged.
 //
-//	skill-issue-pattern-shift              serve as an MCP advisor on stdio
-//	skill-issue-pattern-shift progress .   count remaining old-pattern sites
+//	twocents-pattern-shift              serve as an MCP advisor on stdio
+//	twocents-pattern-shift progress .   count remaining old-pattern sites
 package main
 
 import (
@@ -37,8 +37,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Kizl/skill-issue/internal/glob"
-	"github.com/Kizl/skill-issue/pkg/advisorsdk"
+	"github.com/Kizl/twocents/internal/glob"
+	"github.com/Kizl/twocents/pkg/advisorsdk"
 )
 
 type shift struct {
@@ -101,7 +101,7 @@ func review(_ context.Context, ev advisorsdk.Event) ([]advisorsdk.Advice, error)
 				continue
 			}
 			for _, l := range ev.Added {
-				if strings.Contains(l.Text, "skill-issue: allow") || !s.matches(l.Text) {
+				if strings.Contains(l.Text, "twocents: allow") || !s.matches(l.Text) {
 					continue
 				}
 				out = append(out, advisorsdk.Advice{
@@ -149,7 +149,7 @@ func (s shift) inScope(rel string) bool {
 	return (len(s.Paths) == 0 || glob.Any(s.Paths, rel)) && !glob.Any(s.Exclude, rel)
 }
 
-// loadFor reads shifts from the repo root and from every nested .skill-issue/
+// loadFor reads shifts from the repo root and from every nested .twocents/
 // on the way to file (monorepo packages can declare their own migrations).
 func loadFor(root, file string) ([]shift, error) {
 	out, err := load(root, "")
@@ -177,10 +177,10 @@ func (s shift) matches(line string) bool {
 	return false
 }
 
-// load reads the shifts declared in dir/.skill-issue/shifts. base is dir
+// load reads the shifts declared in dir/.twocents/shifts. base is dir
 // relative to the repo root ("" for the root itself).
 func load(dir, base string) ([]shift, error) {
-	files, _ := filepath.Glob(filepath.Join(dir, ".skill-issue", "shifts", "*.md"))
+	files, _ := filepath.Glob(filepath.Join(dir, ".twocents", "shifts", "*.md"))
 	sort.Strings(files)
 	var out []shift
 	for _, f := range files {
@@ -252,7 +252,7 @@ func progress(root string) {
 		os.Exit(1)
 	}
 	if len(shifts) == 0 {
-		fmt.Println("no shifts declared in .skill-issue/shifts/")
+		fmt.Println("no shifts declared in .twocents/shifts/")
 		return
 	}
 	for _, s := range shifts {
@@ -264,7 +264,7 @@ func progress(root string) {
 			rel, _ := filepath.Rel(root, path)
 			rel = filepath.ToSlash(rel)
 			if d.IsDir() {
-				if rel == ".git" || rel == ".skill-issue" || rel == "node_modules" {
+				if rel == ".git" || rel == ".twocents" || rel == "node_modules" {
 					return filepath.SkipDir
 				}
 				return nil
@@ -278,7 +278,7 @@ func progress(root string) {
 			}
 			n := 0
 			for _, line := range strings.Split(string(b), "\n") {
-				if s.matches(line) && !strings.Contains(line, "skill-issue: allow") {
+				if s.matches(line) && !strings.Contains(line, "twocents: allow") {
 					n++
 				}
 			}

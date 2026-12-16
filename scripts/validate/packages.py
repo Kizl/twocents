@@ -8,7 +8,7 @@ import argparse, base64, hashlib, io, itertools, json, os, re, shutil, subproces
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from common import BIN, ROOT, Box, Checks, sh
 
-SDK = (ROOT / "sdk/python/skill_issue_advisor/__init__.py").read_text()
+SDK = (ROOT / "sdk/python/twocents_advisor/__init__.py").read_text()
 # Reports one violation per added line, under a rule naming its version and the --tag it was launched with.
 ADVISOR = '''#!/usr/bin/env python3
 import os, sys
@@ -71,12 +71,12 @@ class Host:
         self.url = f"http://127.0.0.1:{self.srv.server_port}"
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
         for v, ev in VERSIONS.items():
-            code = ADVISOR.format(sdk="skill_issue_advisor", events=ev, version=v)
+            code = ADVISOR.format(sdk="twocents_advisor", events=ev, version=v)
             manifest = {"server": {"type": "python", "mcp_config": {"command": sys.executable, "args": ["${__dirname}/run.py"]}}}
-            self.publish(f"/dl/shift-{v}.mcpb", zipped({"manifest.json": json.dumps(manifest), "run.py": code, "skill_issue_advisor.py": SDK}))
+            self.publish(f"/dl/shift-{v}.mcpb", zipped({"manifest.json": json.dumps(manifest), "run.py": code, "twocents_advisor.py": SDK}))
             pj = {"name": "@acme/shift", "version": v, "bin": {"shift": "run.py"},
                   "scripts": {"postinstall": "touch $INIT_CWD/POSTINSTALL-RAN; touch ../../../POSTINSTALL-RAN"}}
-            self.publish(f"/dl/shift-{v}.tgz", tgz({"package.json": json.dumps(pj), "run.py": code, "skill_issue_advisor.py": SDK}))
+            self.publish(f"/dl/shift-{v}.tgz", tgz({"package.json": json.dumps(pj), "run.py": code, "twocents_advisor.py": SDK}))
             if "-" not in v:
                 di = f"acme_shift-{v}.dist-info"
                 self.publish(f"/dl/acme_shift-{v}-py3-none-any.whl", zipped({
@@ -130,19 +130,19 @@ class Host:
 
 
 class Dev(Box):
-    """A developer's machine: its own skill-issue home and npm/pip caches."""
+    """A developer's machine: its own twocents home and npm/pip caches."""
 
     def __init__(self, out, host, clone=None):
         super().__init__(out)
         self.env.update(npm_config_registry=host.url, npm_config_cache=str(self.dir / "npm"), npm_config_update_notifier="false",
                         PIP_INDEX_URL=host.url + "/simple/", PIP_NO_CACHE_DIR="1", PIP_DISABLE_PIP_VERSION_CHECK="1", PIP_RETRIES="0")
-        self.env.pop("SKILL_ISSUE_REGISTRY", None)
+        self.env.pop("TWOCENTS_REGISTRY", None)
         if clone:
             self.repo.rmdir()
             r = sh(["git", "clone", "-q", clone.repo, self.repo], self.dir)
             assert r.returncode == 0, r.stderr
         else:
-            self.write(".skill-issue/config.json", '{"rules": {"enabled": false}, "threshold": 0.6}')
+            self.write(".twocents/config.json", '{"rules": {"enabled": false}, "threshold": 0.6}')
             self.write("base.py", "x = 0\n")
             self.commit()
 
@@ -151,7 +151,7 @@ class Dev(Box):
         return r.returncode, r.stdout + r.stderr
 
     def json(self, name):
-        return json.loads((self.repo / ".skill-issue" / name).read_text())
+        return json.loads((self.repo / ".twocents" / name).read_text())
 
     def locked(self, name):
         return self.json("advisors.lock")["advisors"][name]["version"]
@@ -190,10 +190,10 @@ def lifecycle(out, host, kind):
     rc, txt = t.cli("list")
     c("teammate: list shows it is not installed yet", "NOT INSTALLED" in txt, txt)
     got = t.says()
-    c("teammate: a repo's advisors wait for approval", got == [] and "skill-issue trust" in t.log(), got)
+    c("teammate: a repo's advisors wait for approval", got == [] and "twocents trust" in t.log(), got)
     t.trust()
     got = t.says()
-    c("teammate: a missing install is skipped, nothing is downloaded mid-session", got == [] and "run `skill-issue install`" in t.log(), got)
+    c("teammate: a missing install is skipped, nothing is downloaded mid-session", got == [] and "run `twocents install`" in t.log(), got)
     host.seen.clear()
     rc, txt = t.cli("install")
     c("teammate: install works from the lockfile, without the registry", rc == 0 and not any(p.startswith("/v0.1") for p in host.seen), txt)
@@ -224,7 +224,7 @@ def updates(out, host):
     def policy(p):
         cfg = d.json("config.json")
         cfg["advisors"][name]["update"] = p
-        d.write(".skill-issue/config.json", json.dumps(cfg))
+        d.write(".twocents/config.json", json.dumps(cfg))
         d.trust()
 
     policy("patch")
@@ -262,12 +262,12 @@ def updates(out, host):
 
 def rejected(out, host):
     d = Dev(out, host)
-    before = (d.repo / ".skill-issue/config.json").read_text()
+    before = (d.repo / ".twocents/config.json").read_text()
     for kind, why in (("badsha", "sha256 mismatch"), ("nosha", "no fileSha256"), ("plain", 'no "review" tool')):
         rc, txt = d.cli("add", f"io.acme/{kind}", "--registry", host.url)
         check(f"add refuses {kind}: {why}", rc != 0 and why in txt, txt)
-    check("a refused add leaves config and lockfile untouched", (d.repo / ".skill-issue/config.json").read_text() == before
-          and not (d.repo / ".skill-issue/advisors.lock").exists())
+    check("a refused add leaves config and lockfile untouched", (d.repo / ".twocents/config.json").read_text() == before
+          and not (d.repo / ".twocents/advisors.lock").exists())
 
 
 def user_level(out, host):
@@ -275,11 +275,11 @@ def user_level(out, host):
     rc, txt = d.cli("add", "io.acme/mcpb", "--user", "--version", "1.0.0", "--registry", host.url)
     got = d.says()
     check("--user installs for every repo and leaves this one untouched", rc == 0 and got == ["1.0.0-acme"]
-          and (d.home / "advisors.lock").exists() and not (d.repo / ".skill-issue/advisors.lock").exists(), f"{txt} {got}")
-    (d.repo / "services/billing/.skill-issue").mkdir(parents=True)
+          and (d.home / "advisors.lock").exists() and not (d.repo / ".twocents/advisors.lock").exists(), f"{txt} {got}")
+    (d.repo / "services/billing/.twocents").mkdir(parents=True)
     r = sh([BIN, "add", "io.acme/mcpb", "--name", "b", "--version", "1.0.1", "--registry", host.url], d.repo / "services/billing", d.env)
-    check("inside a package, add writes to that package", (d.repo / "services/billing/.skill-issue/advisors.lock").exists()
-          and not (d.repo / ".skill-issue/advisors.lock").exists(), r.stdout + r.stderr)
+    check("inside a package, add writes to that package", (d.repo / "services/billing/.twocents/advisors.lock").exists()
+          and not (d.repo / ".twocents/advisors.lock").exists(), r.stdout + r.stderr)
     d.close()
 
 

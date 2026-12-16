@@ -15,7 +15,7 @@ var rootCache sync.Map // abs dir -> root
 // ResolveRoot finds the project root for dir:
 //  1. the git toplevel, if dir is in a git checkout;
 //  2. the Perforce client root, if p4 is installed and dir is inside the client;
-//  3. the topmost ancestor containing a .skill-issue/ folder (for any other VCS);
+//  3. the topmost ancestor containing a .twocents/ folder (for any other VCS);
 //  4. dir itself.
 //
 // Results are cached, since every hook call resolves the root.
@@ -76,13 +76,13 @@ func p4ClientRoot(dir string) string {
 	return filepath.Clean(root)
 }
 
-// topmostMarker returns the highest ancestor of dir with a .skill-issue/
+// topmostMarker returns the highest ancestor of dir with a .twocents/
 // folder, ignoring the user's own state directory.
 func topmostMarker(dir string) string {
 	home := filepath.Clean(Home())
 	found := ""
 	for d := dir; ; d = filepath.Dir(d) {
-		m := filepath.Join(d, ".skill-issue")
+		m := filepath.Join(d, ".twocents")
 		if m != home {
 			if st, err := os.Stat(m); err == nil && st.IsDir() {
 				found = d
@@ -96,9 +96,9 @@ func topmostMarker(dir string) string {
 }
 
 // ScopeChain lists the config scopes that apply to dir, lowest priority first:
-// the user's Home(), then every .skill-issue/ folder from root down to dir.
+// the user's Home(), then every .twocents/ folder from root down to dir.
 // In a monorepo, an edit in services/billing/ picks up the repo's config and
-// then services/billing/.skill-issue/ on top.
+// then services/billing/.twocents/ on top.
 func ScopeChain(root, dir string) []string {
 	chain := []string{filepath.Clean(Home())}
 	home := chain[0]
@@ -115,7 +115,7 @@ func ScopeChain(root, dir string) []string {
 		if i > 0 {
 			cur = filepath.Join(cur, step)
 		}
-		m := filepath.Join(cur, ".skill-issue")
+		m := filepath.Join(cur, ".twocents")
 		if m == home {
 			continue
 		}
@@ -128,7 +128,7 @@ func ScopeChain(root, dir string) []string {
 	return chain
 }
 
-// NearestScope returns the closest .skill-issue/ folder at or above dir,
+// NearestScope returns the closest .twocents/ folder at or above dir,
 // stopping at root (which is returned if none is closer).
 func NearestScope(root, dir string) string {
 	chain := ScopeChain(root, dir)

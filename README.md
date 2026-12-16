@@ -1,10 +1,10 @@
-# skill issue
+# twocents
 
 **One coding agent drives. Specialist advisor agents pair with it while it works.**
 
-*Your agent didn't load the skill? That's a skill issue, and this is the fix.*
+*Advisors give their two cents while your coding agent works. It decides what to do with them.*
 
-Skill Issue runs pluggable advisors next to your coding agent (Claude Code, Cursor, and
+Twocents runs pluggable advisors next to your coding agent (Claude Code, Cursor, and
 others over time). Advisors see what the agent is doing as it happens: the user's
 request, each edit, and the end of each turn. They speak up only when they have
 something concrete. Their advice reaches the agent when it's most useful: before it
@@ -12,19 +12,19 @@ writes code, on the next tool call, or when it tries to finish. The agent never 
 to remember to ask.
 
 Advisors are ordinary MCP servers, so anyone can write one in any language. Two ship
-with skill-issue:
+with twocents:
 
 - **rules** (built in): enforces your markdown rules and existing `SKILL.md` files
   against every diff.
-- **pattern-shift** (external, `cmd/skill-issue-pattern-shift`): knows which patterns the
+- **pattern-shift** (external, `cmd/twocents-pattern-shift`): knows which patterns the
   codebase is migrating away from. Existing code shows the old way, so agents copy it.
   This advisor tells them the direction of travel before they write a line.
   [See the A/B demo.](examples/pattern-shift-demo/README.md)
 
 ```
-agent edits app.py ──▶ skill-issue (local server) ──▶ advisors review the diff in parallel
+agent edits app.py ──▶ twocents (local server) ──▶ advisors review the diff in parallel
         │                                                   │
-next tool call ◀── "[skill-issue] 1 issue: app.py:17 ..." ◀── findings that survive filtering
+next tool call ◀── "[twocents] 1 issue: app.py:17 ..." ◀── findings that survive filtering
 agent finishes first ◀── woken only if a review still running finds something
 required rules       ◀── the agent waits for these, and must fix or override what they find
 ```
@@ -32,10 +32,10 @@ required rules       ◀── the agent waits for these, and must fix or overri
 ## Quick start (Claude Code / Cursor)
 
 ```bash
-go install github.com/Kizl/skill-issue/cmd/skill-issue@latest
+go install github.com/Kizl/twocents/cmd/twocents@latest
 cd your-repo
-skill-issue init              # creates .skill-issue/rules/example.md
-skill-issue connect claude    # adds five hook entries to .claude/settings.json
+twocents init              # creates .twocents/rules/example.md
+twocents connect claude    # adds five hook entries to .claude/settings.json
 ```
 
 That's it. The server starts itself on the first hook call and exits when idle.
@@ -89,7 +89,7 @@ So `enforcement: required` is also the choice between "check before you finish" 
 After three wakes without a message from you, later findings wait for your next one, so an unattended agent
 and a reviewer can't go back and forth forever. `claude -p "..."` exits when it's done and can't be woken, so
 there the agent waits for every review. If you connected a repo before this behaviour existed, run
-`skill-issue connect claude` again.
+`twocents connect claude` again.
 
 ## Disagreeing is allowed, silently ignoring a finding is not
 
@@ -98,7 +98,7 @@ asked for it), it leaves the code and adds a marker on that line, or in a commen
 above or below it:
 
 ```python
-time.sleep(2)  # skill-issue: allow use-backoff-delay — upstream rate limiter needs a fixed interval
+time.sleep(2)  # twocents: allow use-backoff-delay — upstream rate limiter needs a fixed interval
 ```
 
 - **Advisory findings** are delivered once.
@@ -112,10 +112,10 @@ The marker stays in the diff, so whoever reviews the PR sees every exception.
 Every review is recorded on your machine, so you can see what each reviewer did and whether it helped:
 
 ```bash
-skill-issue audit                 # findings in this project, and what came of each
-skill-issue audit show <id>       # the diff reviewed, the raw answer, what the agent was told, the change that followed
-skill-issue audit edits           # every reviewed edit, including the ones nobody flagged
-skill-issue audit stats           # per rule file: errors, speed, tokens, cost, dropped, fixed, overridden, ignored
+twocents audit                 # findings in this project, and what came of each
+twocents audit show <id>       # the diff reviewed, the raw answer, what the agent was told, the change that followed
+twocents audit edits           # every reviewed edit, including the ones nobody flagged
+twocents audit stats           # per rule file: errors, speed, tokens, cost, dropped, fixed, overridden, ignored
 ```
 
 Add `--all` for every project, or filter with `--since 7d`, `--session` and `--rule`.
@@ -123,7 +123,7 @@ Add `--all` for every project, or filter with `--since 7d`, `--session` and `--r
 | Outcome | Meaning |
 |---|---|
 | `fixed` | the line is gone; linked to the edit that did it |
-| `overridden` | the agent left it with a `skill-issue: allow` marker |
+| `overridden` | the agent left it with a `twocents: allow` marker |
 | `nearby` | the line is unchanged, but the agent edited right next to it. Judge this one yourself |
 | `ignored` | the agent finished and the line is still there |
 | `stale` | the line was gone before the agent was told, so it isn't credited to the reviewer |
@@ -133,10 +133,10 @@ Add `--all` for every project, or filter with `--since 7d`, `--session` and `--r
 give your own verdict. Verdicts become eval cases:
 
 ```bash
-skill-issue audit label <finding> right|wrong [note]
-skill-issue audit miss <edit> <rule> "<line it should have flagged>"
-skill-issue audit export > cases.jsonl
-skill-issue eval cases.jsonl --n 5      # after editing a rule: what it catches, misses and wrongly flags
+twocents audit label <finding> right|wrong [note]
+twocents audit miss <edit> <rule> "<line it should have flagged>"
+twocents audit export > cases.jsonl
+twocents eval cases.jsonl --n 5      # after editing a rule: what it catches, misses and wrongly flags
 ```
 
 `eval` calls the model once per case per repeat, and exits 1 on any miss, false alarm or error. You can
@@ -144,24 +144,24 @@ also write cases by hand, one JSON object per line: `rule`, `file`, `diff`, `fla
 and `pass` (lines it must not, or `["*"]` for all others). It covers the built-in rules reviewer, not
 external advisors.
 
-Records are in `~/.skill-issue/audit/`, readable only by you. They contain your code, and your prompts if you
+Records are in `~/.twocents/audit/`, readable only by you. They contain your code, and your prompts if you
 share those with an advisor. They're deleted after 90 days; verdicts are kept. To change that, set
-`{"audit": {"keep_days": 30}}` or `{"audit": {"disabled": true}}` in `~/.skill-issue/config.json`. It takes
+`{"audit": {"keep_days": 30}}` or `{"audit": {"disabled": true}}` in `~/.twocents/config.json`. It takes
 effect when the server next starts.
 
 ## Opening a repo you don't trust
 
-A repo can bring its own `.skill-issue/` folder, written by whoever wrote the repo. Its rules and limits apply straight away. Anything that
+A repo can bring its own `.twocents/` folder, written by whoever wrote the repo. Its rules and limits apply straight away. Anything that
 could run a program, send data somewhere or read files outside the repo is **ignored until you approve it**: `advisors`,
 `model.command`, `model.base_url`, `registry`, and `rules.dirs` that point outside the repo. Claude Code shows you a message when that happens.
 
 ```bash
-skill-issue trust            # shows exactly what this repo asks for, then asks you
+twocents trust            # shows exactly what this repo asks for, then asks you
 ```
 
 It only takes an answer typed in a terminal, so the agent can't approve it in passing. You're asked again when those settings
-or the pinned packages change. Advisors you add yourself with `skill-issue add` are approved already; teammates approve them once. Approvals are kept in
-`~/.skill-issue/trust.json`. Your own `~/.skill-issue/config.json` never needs approval.
+or the pinned packages change. Advisors you add yourself with `twocents add` are approved already; teammates approve them once. Approvals are kept in
+`~/.twocents/trust.json`. Your own `~/.twocents/config.json` never needs approval.
 
 ## Advice an agent can receive
 
@@ -174,12 +174,12 @@ or the pinned packages change. Advisors you add yourself with `skill-issue add` 
 
 ## Adding advisors
 
-In your own `~/.skill-issue/config.json`, or in the repo's `.skill-issue/config.json` followed by `skill-issue trust`:
+In your own `~/.twocents/config.json`, or in the repo's `.twocents/config.json` followed by `twocents trust`:
 
 ```json
 {
   "advisors": {
-    "pattern-shift": { "command": "skill-issue-pattern-shift", "share": ["prompt"] },
+    "pattern-shift": { "command": "twocents-pattern-shift", "share": ["prompt"] },
     "my-advisor":    { "command": "node", "args": ["advisor.js"], "enforcement": "required" }
   }
 }
@@ -193,11 +193,11 @@ In your own `~/.skill-issue/config.json`, or in the repo's `.skill-issue/config.
 
 ## The driving agent stays in charge
 
-Advisors only send messages. skill-issue has no way for an advisor to change a file: all it accepts back is advice, and the driving
-agent decides what to do with it. An external advisor is still a program running as you, so skill-issue can't stop one from
+Advisors only send messages. twocents has no way for an advisor to change a file: all it accepts back is advice, and the driving
+agent decides what to do with it. An external advisor is still a program running as you, so twocents can't stop one from
 writing files by itself. Only install advisors you trust.
 
-`skill-issue connect claude` also gives the agent two MCP tools. Using them is optional:
+`twocents connect claude` also gives the agent two MCP tools. Using them is optional:
 
 - **`share_context(summary)`:** tells advisors what it's doing and why. Advisors use this
   to avoid false alarms and to give relevant guidance.
@@ -205,7 +205,7 @@ writing files by itself. Only install advisors you trust.
   tool result.
 
 Advice is input, not orders. The agent can override any finding with a visible
-`skill-issue: allow <rule>` comment that gives its reason. The only thing that can block
+`twocents: allow <rule>` comment that gives its reason. The only thing that can block
 the agent from finishing is a rule a human marked `required`.
 
 ## Watching every session from one advisor
@@ -215,18 +215,18 @@ services. One process then sees every Claude Code session on the machine:
 
 ```bash
 python3 sdk/python/examples/watcher.py --http 127.0.0.1:7600
-skill-issue connect claude --user          # hooks + MCP tools for every project
+twocents connect claude --user          # hooks + MCP tools for every project
 ```
 
 ```json
-// ~/.skill-issue/config.json
+// ~/.twocents/config.json
 {"advisors": {"watcher": {"url": "http://127.0.0.1:7600/mcp", "share": ["prompt", "context"],
                           "headers": {"Authorization": "Bearer ${WATCHER_TOKEN}"}}}}
 ```
 
-The repo's `.skill-issue/config.json` is layered on top of the user config, and a repo
-advisor with the same name replaces the user one. `skill-issue add --user` installs
-packaged advisors at user level, with a lockfile in `~/.skill-issue/`.
+The repo's `.twocents/config.json` is layered on top of the user config, and a repo
+advisor with the same name replaces the user one. `twocents add --user` installs
+packaged advisors at user level, with a lockfile in `~/.twocents/`.
 
 **Consent** (`share`, per advisor):
 
@@ -238,38 +238,38 @@ packaged advisors at user level, with a lockfile in `~/.skill-issue/`.
 
 ## Monorepos and non-git workspaces
 
-**Project root.** skill-issue looks for, in order: the git toplevel; the Perforce client
-root (`p4 info`, given 2 seconds at most); the topmost folder containing `.skill-issue/`;
+**Project root.** twocents looks for, in order: the git toplevel; the Perforce client
+root (`p4 info`, given 2 seconds at most); the topmost folder containing `.twocents/`;
 and finally the current directory.
 
-**Per-package advisors.** Any directory can have its own `.skill-issue/`, created with
-`skill-issue init services/billing`. Its config, `rules/` and `shifts/` apply only to
+**Per-package advisors.** Any directory can have its own `.twocents/`, created with
+`twocents init services/billing`. Its config, `rules/` and `shifts/` apply only to
 files under that directory, layered on the user and root configs.
 
 Which advisors apply depends on **the file being edited**, not where the session
 started. An advisor configured in several scopes still runs as a single process.
-Package commands (`add`, `list`, `update`) act on the nearest `.skill-issue/` above
+Package commands (`add`, `list`, `update`) act on the nearest `.twocents/` above
 the current directory.
 
 ```
 monorepo/
-  .skill-issue/config.json                       # org-wide advisors
-  services/billing/.skill-issue/config.json      # billing's own advisors
-  services/billing/.skill-issue/shifts/http.md   # paths and canonical are relative to services/billing
+  .twocents/config.json                       # org-wide advisors
+  services/billing/.twocents/config.json      # billing's own advisors
+  services/billing/.twocents/shifts/http.md   # paths and canonical are relative to services/billing
 ```
 
 **Concurrent sessions in one checkout.** Calls to the driving agent's tools are routed to
-the exact session that made them. A PreToolUse hook on skill-issue's own tools records
+the exact session that made them. A PreToolUse hook on twocents's own tools records
 each call's tool-use ID with its session, and the MCP server passes the same ID along.
 This also covers sessions resumed with `--continue`, where Claude Code gives the MCP
 server a new `CLAUDE_CODE_SESSION_ID` that its hooks never report. Without the hook,
-skill-issue falls back to `CLAUDE_CODE_SESSION_ID`, then to the most recently active
+twocents falls back to `CLAUDE_CODE_SESSION_ID`, then to the most recently active
 session in the project. Projects connected before this change should re-run
-`skill-issue connect claude` to add the hook.
+`twocents connect claude` to add the hook.
 
 **Files written by shell commands.** Agents often write files with `cat >`, `sed -i` or a script. In a git checkout,
-skill-issue notices: after each shell command, and when the turn ends, it asks git what changed and has those files
-reviewed like any other edit. `skill-issue audit edits` marks them `(shell)`. What it leaves out:
+twocents notices: after each shell command, and when the turn ends, it asks git what changed and has those files
+reviewed like any other edit. `twocents audit edits` marks them `(shell)`. What it leaves out:
 
 - what you had changed before your message, and commits that were fetched, checked out, merged or rebased;
 - ignored files, lockfiles, minified and binary files, `.env*`, `*.pem` and `*.key`, and anything over 512 KB;
@@ -279,7 +279,7 @@ If you edit a file while the agent is working, that change counts as the agent's
 two seconds, it checks only when the turn ends. Only the repo the session was opened in is watched.
 
 **Known limitation without git:** files written by shell commands aren't noticed at all. Also, before the agent's first edit to a pre-existing file,
-skill-issue has no baseline, so that first diff treats the whole file as new. For now,
+twocents has no baseline, so that first diff treats the whole file as new. For now,
 edits through a git checkout give accurate diffs. Snapshotting files before each edit is
 planned.
 
@@ -288,7 +288,7 @@ planned.
 Use the zero-dependency package (`sdk/python`):
 
 ```python
-from skill_issue_advisor import Advisor, Advice
+from twocents_advisor import Advisor, Advice
 
 advisor = Advisor("my-watcher", events=["task_started", "file_changed", "consult"])
 
@@ -305,24 +305,24 @@ advisor.run()   # stdio; or advisor.run(http=("127.0.0.1", 7600))
 Reviews run at the same time, on threads, so guard any state they share.
 
 The official `mcp` SDK also works, in either version (`MCPServer` in 2.x, `FastMCP` in
-1.x). Declare `type: Literal[...]` on your event model; skill-issue reads it from the
+1.x). Declare `type: Literal[...]` on your event model; twocents reads it from the
 generated schema.
 
 ## Installing and updating advisors
 
 Advisors are published like any MCP server, to the [MCP Registry](https://registry.modelcontextprotocol.io).
-skill-issue installs them, pins exact versions in a lockfile you commit, and keeps them current:
+twocents installs them, pins exact versions in a lockfile you commit, and keeps them current:
 
 ```bash
-skill-issue add io.github.acme/pattern-shift --share prompt --update minor
-skill-issue list                 # what's pinned, and whether it's installed on this machine
-skill-issue outdated             # current vs. allowed-by-policy vs. latest
-skill-issue update               # move within each advisor's policy
-skill-issue update --check       # CI: exits 1 when updates exist
-skill-issue install              # teammates: install exactly what the lockfile says, then run `skill-issue trust`
+twocents add io.github.acme/pattern-shift --share prompt --update minor
+twocents list                 # what's pinned, and whether it's installed on this machine
+twocents outdated             # current vs. allowed-by-policy vs. latest
+twocents update               # move within each advisor's policy
+twocents update --check       # CI: exits 1 when updates exist
+twocents install              # teammates: install exactly what the lockfile says, then run `twocents trust`
 ```
 
-- **Lockfile:** `.skill-issue/advisors.lock` holds the exact version, integrity hash and
+- **Lockfile:** `.twocents/advisors.lock` holds the exact version, integrity hash and
   declared subscriptions of each advisor. Commit it, and everyone runs identical advisors.
   `install` needs only the lockfile and the package host. It never contacts the registry.
 - **Update policies** (per advisor): `pin` (the default), `patch`, `minor`, `latest`.
@@ -335,13 +335,13 @@ skill-issue install              # teammates: install exactly what the lockfile 
 - **Picking up changes:** a running session switches to updated advisors the next time it
   handles an event. Nothing changes in the middle of an advisor call.
 - **Other registries:** point at your company's internal registry with `--registry URL`,
-  `"registry"` in config, or `SKILL_ISSUE_REGISTRY`. Any registry that implements the MCP
+  `"registry"` in config, or `TWOCENTS_REGISTRY`. Any registry that implements the MCP
   Registry API works.
 
 Keeping advisors current like Dependabot does, with a scheduled CI job:
 
 ```yaml
-# .github/workflows/skill-issue-update.yml
+# .github/workflows/twocents-update.yml
 on: { schedule: [{ cron: "0 9 * * 1" }], workflow_dispatch: {} }
 jobs:
   update:
@@ -349,27 +349,27 @@ jobs:
     permissions: { contents: write, pull-requests: write }
     steps:
       - uses: actions/checkout@v4
-      - run: go install github.com/Kizl/skill-issue/cmd/skill-issue@latest
-      - run: skill-issue update        # within policy; review-gated changes are left for a human
+      - run: go install github.com/Kizl/twocents/cmd/twocents@latest
+      - run: twocents update        # within policy; review-gated changes are left for a human
       - uses: peter-evans/create-pull-request@v7
-        with: { title: "Update skill-issue advisors", branch: skill-issue/update-advisors }
+        with: { title: "Update twocents advisors", branch: twocents/update-advisors }
 ```
 
-## Configuration: `.skill-issue/config.json` (optional)
+## Configuration: `.twocents/config.json` (optional)
 
 ```json
 {
   "threshold": 0.7,
   "max_per_delivery": 5,
   "stop_wait_seconds": 90,
-  "rules": { "dirs": [".skill-issue/rules", ".claude/skills"], "default_enforcement": "advisory" },
+  "rules": { "dirs": [".twocents/rules", ".claude/skills"], "default_enforcement": "advisory" },
   "model": { "provider": "auto", "name": "claude-haiku-5-5" }
 }
 ```
 
 `provider: auto` calls the Anthropic API when `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is
 set. It respects `ANTHROPIC_BASE_URL`, so the call goes through your gateway, and it tags
-requests with `x-skill-issue-advisor`. Otherwise it runs Claude Code (`claude -p`) with your login, without
+requests with `x-twocents-advisor`. Otherwise it runs Claude Code (`claude -p`) with your login, without
 the tools, MCP servers and agent prompt that a review doesn't need.
 
 ### Models and cost
@@ -382,7 +382,7 @@ Each edit costs one model call per rule file that applies to it. To spend less, 
 - `model.command` runs something else instead of Claude Code, with the prompt on stdin. Put `{model}` where the
   model name goes; without it, rules that set `model:` report an error.
 
-`skill-issue audit stats` shows what each rule has used, and `skill-issue eval` shows cost per review next to
+`twocents audit stats` shows what each rule has used, and `twocents eval` shows cost per review next to
 accuracy, so you can compare models before switching. Cost is Claude Code's own figure, at API prices. Calls
 made directly to the API or through your own command show `-` for cost.
 
@@ -390,13 +390,13 @@ made directly to the API or through your own command show `-` for cost.
 
 | | |
 |---|---|
-| `skill-issue connect claude [--user] [--remove] [dir]` | install or remove hooks (idempotent; leaves your other hooks alone) |
-| `skill-issue init [dir]` | create `.skill-issue/rules/` with an example |
-| `skill-issue trust [dir]` | see and approve what a repo's config wants to run or send |
-| `skill-issue status` | findings and their states, per project and session |
-| `skill-issue serve` | run the server in the foreground (normally started automatically) |
+| `twocents connect claude [--user] [--remove] [dir]` | install or remove hooks (idempotent; leaves your other hooks alone) |
+| `twocents init [dir]` | create `.twocents/rules/` with an example |
+| `twocents trust [dir]` | see and approve what a repo's config wants to run or send |
+| `twocents status` | findings and their states, per project and session |
+| `twocents serve` | run the server in the foreground (normally started automatically) |
 
-State lives in `~/.skill-issue/` (socket, lock, `skill-issue.log`). Override it with `SKILL_ISSUE_HOME`.
+State lives in `~/.twocents/` (socket, lock, `twocents.log`). Override it with `TWOCENTS_HOME`.
 
 ## License
 

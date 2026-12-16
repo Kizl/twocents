@@ -2,7 +2,7 @@
 //
 // It is deliberately thin: the MCP Registry (or any registry implementing the
 // same API) is the catalog, npm / PyPI / MCPB bundles hold the code, and
-// skill-issue only resolves versions, installs into a local cache, and records
+// twocents only resolves versions, installs into a local cache, and records
 // exact versions in a lockfile the team commits.
 package pkgmgr
 
@@ -69,10 +69,10 @@ type Registry struct {
 	Client  *http.Client
 }
 
-// NewRegistry uses base, then $SKILL_ISSUE_REGISTRY, then the official registry.
+// NewRegistry uses base, then $TWOCENTS_REGISTRY, then the official registry.
 func NewRegistry(base string) *Registry {
 	if base == "" {
-		base = os.Getenv("SKILL_ISSUE_REGISTRY")
+		base = os.Getenv("TWOCENTS_REGISTRY")
 	}
 	if base == "" {
 		base = DefaultRegistry

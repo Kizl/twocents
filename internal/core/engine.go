@@ -18,8 +18,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kizl/skill-issue/internal/audit"
-	"github.com/Kizl/skill-issue/internal/diff"
+	"github.com/Kizl/twocents/internal/audit"
+	"github.com/Kizl/twocents/internal/diff"
 )
 
 // AdvisorFactory builds advisors. Built-in advisors are created per config
@@ -82,7 +82,7 @@ type project struct {
 }
 
 // scopeSet is the advisor set for one chain of config scopes (user → repo
-// root → nested .skill-issue/ dirs on the way to the edited file).
+// root → nested .twocents/ dirs on the way to the edited file).
 type scopeSet struct {
 	chain      []string
 	cfg        Config
@@ -124,7 +124,7 @@ const maxWakes = 3
 // NewEngine creates an engine. logger may be nil.
 func NewEngine(factory AdvisorFactory, logger *log.Logger) *Engine {
 	if logger == nil {
-		logger = log.New(os.Stderr, "skill-issue ", log.LstdFlags)
+		logger = log.New(os.Stderr, "twocents ", log.LstdFlags)
 	}
 	return &Engine{factory: factory, logger: logger, projects: map[string]*project{}, toolUses: map[string]toolUse{}}
 }
@@ -157,14 +157,14 @@ func (e *Engine) TrustNotice(root, sessionID string) string {
 				s.told = map[string]bool{}
 			}
 			s.told[d] = true
-			cmds = append(cmds, fmt.Sprintf("skill-issue trust %q", filepath.Dir(d)))
+			cmds = append(cmds, fmt.Sprintf("twocents trust %q", filepath.Dir(d)))
 		}
 	}
 	if len(cmds) == 0 {
 		return ""
 	}
 	sort.Strings(cmds)
-	return "skill-issue: this repo's config wants to run programs or send data elsewhere. That part is ignored until you approve it. " +
+	return "twocents: this repo's config wants to run programs or send data elsewhere. That part is ignored until you approve it. " +
 		"To see what it asks for, run in a terminal: " + strings.Join(cmds, " ; ")
 }
 
@@ -207,7 +207,7 @@ func (e *Engine) scope(p *project, dir string) *scopeSet {
 	sc.builtins = e.factory.Builtin(p.root, cfg)
 	sc.advisors = append(sc.advisors, sc.builtins...)
 	for _, d := range cfg.Untrusted {
-		e.logger.Printf("%s: ignoring settings that need approval; run: skill-issue trust", d)
+		e.logger.Printf("%s: ignoring settings that need approval; run: twocents trust", d)
 		if p.untrusted == nil {
 			p.untrusted = map[string]bool{}
 		}
@@ -424,7 +424,7 @@ func (e *Engine) Consult(root, cwd, sessionID, question string) string {
 	done := make(chan struct{})
 	n := e.dispatchNotify(p, sc, sid, Event{Type: EventConsult, Project: root, Session: sid, Question: question}, done)
 	if n == 0 {
-		return "[skill-issue] No advisors here answer questions (none subscribe to consult, or none have been allowed to see shared context)."
+		return "[twocents] No advisors here answer questions (none subscribe to consult, or none have been allowed to see shared context)."
 	}
 	late := false
 	select {
@@ -434,11 +434,11 @@ func (e *Engine) Consult(root, cwd, sessionID, question string) string {
 	}
 	out := strings.TrimSuffix(e.deliver(root, sid, "consult"), toolHint) // the agent is already using the tools
 	if late {
-		return strings.TrimSpace(out + "\n\n[skill-issue] An advisor is still working on your question. Its answer will reach you with a later tool call, " +
+		return strings.TrimSpace(out + "\n\n[twocents] An advisor is still working on your question. Its answer will reach you with a later tool call, " +
 			"or when you finish your turn. Carry on with work that doesn't depend on it.")
 	}
 	if out == "" {
-		return fmt.Sprintf("[skill-issue] %d advisor(s) considered your question and had nothing concrete to add.", n)
+		return fmt.Sprintf("[twocents] %d advisor(s) considered your question and had nothing concrete to add.", n)
 	}
 	return out
 }
@@ -571,7 +571,7 @@ func (e *Engine) run(p *project, sc *scopeSet, s *session, a Advisor, ev Event) 
 }
 
 // accept filters findings from a review and queues the ones worth telling the agent.
-// isWebRef reports whether advice points outside the repo. skill-issue never
+// isWebRef reports whether advice points outside the repo. twocents never
 // opens the link: checking that it's real is the advisor's job.
 func isWebRef(ref string) bool {
 	u, err := url.Parse(ref)
@@ -719,7 +719,7 @@ func gitShow(root, rev, rel string) string {
 	return string(out)
 }
 
-var allowRe = regexp.MustCompile(`skill-issue:\s*allow\s+([A-Za-z0-9_./-]+)`)
+var allowRe = regexp.MustCompile(`twocents:\s*allow\s+([A-Za-z0-9_./-]+)`)
 
 // allows reports whether a line carries an override marker for rule.
 func allows(line, rule string) bool {
@@ -951,7 +951,7 @@ func (e *Engine) stop(root, sessionID string, stopActive bool, key string, runni
 	return text
 }
 
-const toolHint = "\n(If you have skill-issue's MCP tools: `share_context` tells advisors your intent; `consult` asks them a question.)\n"
+const toolHint = "\n(If you have twocents's MCP tools: `share_context` tells advisors your intent; `consult` asks them a question.)\n"
 
 // Format renders advice as self-describing steering text, so the agent needs no
 // prior instructions (no AGENTS.md edits) to understand or answer it.
@@ -966,9 +966,9 @@ func Format(fresh, unresolved []*Finding) string {
 	}
 	var sb strings.Builder
 	if len(issues)+len(unresolved) > 0 {
-		fmt.Fprintf(&sb, "[skill-issue] Advisor agents reviewed your recent edits against this project's rules and found %d issue(s). "+
+		fmt.Fprintf(&sb, "[twocents] Advisor agents reviewed your recent edits against this project's rules and found %d issue(s). "+
 			"Fix each one. If you have a concrete reason not to (for example, the user explicitly asked for it), leave the code "+
-			"and add a comment containing `skill-issue: allow <rule>` plus your reason on that same line, or in a comment directly above or below it.\n", len(issues)+len(unresolved))
+			"and add a comment containing `twocents: allow <rule>` plus your reason on that same line, or in a comment directly above or below it.\n", len(issues)+len(unresolved))
 		for _, f := range issues {
 			note := ""
 			if f.Enforcement == Required {
@@ -989,9 +989,9 @@ func Format(fresh, unresolved []*Finding) string {
 			allAnswers = allAnswers && f.Kind == KindAnswer
 		}
 		if allAnswers {
-			fmt.Fprintf(&sb, "[skill-issue] %d advisor answer(s). They are input, not orders: you decide what to do with them.\n", len(notes))
+			fmt.Fprintf(&sb, "[twocents] %d advisor answer(s). They are input, not orders: you decide what to do with them.\n", len(notes))
 		} else {
-			fmt.Fprintf(&sb, "[skill-issue] Advisor agents with context on this codebase have %d note(s) for your current work. "+
+			fmt.Fprintf(&sb, "[twocents] Advisor agents with context on this codebase have %d note(s) for your current work. "+
 				"Take them into account; they are not errors, and you decide what to do with them.\n", len(notes))
 		}
 		for _, f := range notes {

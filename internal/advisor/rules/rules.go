@@ -23,10 +23,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kizl/skill-issue/internal/audit"
-	"github.com/Kizl/skill-issue/internal/core"
-	"github.com/Kizl/skill-issue/internal/glob"
-	"github.com/Kizl/skill-issue/internal/model"
+	"github.com/Kizl/twocents/internal/audit"
+	"github.com/Kizl/twocents/internal/core"
+	"github.com/Kizl/twocents/internal/glob"
+	"github.com/Kizl/twocents/internal/model"
 )
 
 // Advisor implements core.Advisor.
@@ -45,7 +45,7 @@ func (a *Advisor) Name() string     { return "rules" }
 func (a *Advisor) Events() []string { return []string{core.EventFileChanged} }
 
 // ruleDirs is the configured dirs plus rules/ in every scope of the chain, so a
-// package's .skill-issue/rules/ applies to edits inside that package.
+// package's .twocents/rules/ applies to edits inside that package.
 func ruleDirs(root string, cfg core.Config) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -269,7 +269,7 @@ Report ONLY concrete violations of the rules above that are introduced by added 
 Ignore style opinions, anything the rules do not cover, and anything you are unsure about.
 Judge each added line as it now stands, not how it differs from the removed (-) line. A line that uses what the rule
 requires complies, even when that call is wrapped in other code.
-Ignore lines containing "skill-issue: allow". Most diffs have no violations; an empty list is the normal answer.
+Ignore lines containing "twocents: allow". Most diffs have no violations; an empty list is the normal answer.
 
 Respond with ONLY a JSON array, no prose, no code fence. Each item:
 {"rule": "<short rule id>", "evidence": "<one added line copied EXACTLY from the diff, without the leading +>",

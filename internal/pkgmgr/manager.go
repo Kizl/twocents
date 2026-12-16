@@ -14,14 +14,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kizl/skill-issue/internal/advisor/external"
-	"github.com/Kizl/skill-issue/internal/core"
+	"github.com/Kizl/twocents/internal/advisor/external"
+	"github.com/Kizl/twocents/internal/core"
 )
 
 // Manager adds, installs and updates packaged advisors for a repo.
 type Manager struct {
 	Registry   *Registry
-	CacheDir   string // e.g. ~/.skill-issue/advisors
+	CacheDir   string // e.g. ~/.twocents/advisors
 	Installers map[string]Installer
 	// Probe starts an installed advisor and returns its declared events.
 	// Defaults to an MCP handshake; tests may replace it.
@@ -181,7 +181,7 @@ func readInstalled(dir string) (*Installed, error) {
 	return &in, nil
 }
 
-// AddOptions configures `skill-issue add`.
+// AddOptions configures `twocents add`.
 type AddOptions struct {
 	Name    string   // local advisor name; default: last path segment of the server name
 	Version string   // default latest
@@ -190,7 +190,7 @@ type AddOptions struct {
 }
 
 // Add resolves a server from the registry, installs it, records its declared
-// events in the lockfile, and adds it to .skill-issue/config.json.
+// events in the lockfile, and adds it to .twocents/config.json.
 func (m *Manager) Add(ctx context.Context, dir, server string, o AddOptions) (*LockEntry, error) {
 	if err := validPolicy(o.Policy); err != nil {
 		return nil, err
@@ -218,7 +218,7 @@ func (m *Manager) Add(ctx context.Context, dir, server string, o AddOptions) (*L
 		return nil, fmt.Errorf("%s installed but did not start as an advisor: %w", s.Name, err)
 	}
 	if len(events) == 0 {
-		return nil, fmt.Errorf("%s is an MCP server but has no \"review\" tool, so it isn't a skill-issue advisor", s.Name)
+		return nil, fmt.Errorf("%s is an MCP server but has no \"review\" tool, so it isn't a twocents advisor", s.Name)
 	}
 	entry := LockEntry{Server: s.Name, Version: pkg.Version, RegistryType: pkg.RegistryType,
 		Identifier: pkg.Identifier, Integrity: in.Integrity, Args: packageArgs(pkg), Events: events}
@@ -308,7 +308,7 @@ func (m *Manager) InstallAll(ctx context.Context, dir string) error {
 	return nil
 }
 
-// Status is one row of `skill-issue outdated`.
+// Status is one row of `twocents outdated`.
 type Status struct {
 	Name, Server, Current, Wanted, Latest, Policy string
 }
@@ -337,7 +337,7 @@ func (m *Manager) Outdated(ctx context.Context, dir string) ([]Status, error) {
 	return out, nil
 }
 
-// UpdateOptions configures `skill-issue update`.
+// UpdateOptions configures `twocents update`.
 type UpdateOptions struct {
 	Names  []string // empty = all
 	Latest bool     // ignore the policy and take the newest stable version
@@ -454,7 +454,7 @@ func readScopeConfig(dir string) core.Config {
 
 // Resolve returns the launch command for a packaged advisor at its locked
 // version. It never installs: a missing install is reported so the session
-// isn't stalled by a download (run `skill-issue install`).
+// isn't stalled by a download (run `twocents install`).
 func Resolve(dir, cacheDir, name string) (*Installed, error) {
 	lock, err := ReadLock(dir)
 	if err != nil {
@@ -462,15 +462,15 @@ func Resolve(dir, cacheDir, name string) (*Installed, error) {
 	}
 	e, ok := lock.Advisors[name]
 	if !ok {
-		return nil, fmt.Errorf("advisor %s has a package but no lockfile entry; run `skill-issue add` or `skill-issue install`", name)
+		return nil, fmt.Errorf("advisor %s has a package but no lockfile entry; run `twocents add` or `twocents install`", name)
 	}
 	m := &Manager{CacheDir: cacheDir}
 	in, err := readInstalled(m.dirFor(e.Server, e.Version, e.RegistryType))
 	if err != nil {
-		return nil, fmt.Errorf("advisor %s@%s is not installed on this machine; run `skill-issue install`", name, e.Version)
+		return nil, fmt.Errorf("advisor %s@%s is not installed on this machine; run `twocents install`", name, e.Version)
 	}
 	if e.Integrity != "" && in.Integrity != "" && in.Integrity != e.Integrity {
-		return nil, fmt.Errorf("advisor %s: installed copy doesn't match the lockfile; run `skill-issue install`", name)
+		return nil, fmt.Errorf("advisor %s: installed copy doesn't match the lockfile; run `twocents install`", name)
 	}
 	return in, nil
 }

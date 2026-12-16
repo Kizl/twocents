@@ -1,7 +1,7 @@
-// Package advisorsdk turns a Go function into a skill-issue advisor.
+// Package advisorsdk turns a Go function into a twocents advisor.
 //
 // An advisor is an ordinary MCP server (stdio transport) exposing one tool named
-// "review". Skill Issue calls it with an Event and the advisor returns Advice. The
+// "review". Twocents calls it with an Event and the advisor returns Advice. The
 // event types an advisor handles are declared in the tool's input schema, so
 // there is no separate manifest to keep in sync.
 //
@@ -53,7 +53,7 @@ const (
 	Answer     = "answer"     // reply to a Consult; Ref optional
 )
 
-// Event is what skill-issue sends to an advisor.
+// Event is what twocents sends to an advisor.
 type Event struct {
 	Type     string      `json:"type"`
 	Project  string      `json:"project"` // absolute repo root; advisors may read files under it
@@ -201,7 +201,7 @@ func (a Advisor) handle(ctx context.Context, m rpcMsg) (any, *rpcError) {
 	case "tools/list":
 		desc := a.Description
 		if desc == "" {
-			desc = "Skill Issue advisor: review an event from a coding agent session and return advice."
+			desc = "Twocents advisor: review an event from a coding agent session and return advice."
 		}
 		return map[string]any{"tools": []any{map[string]any{
 			"name": "review", "description": desc, "inputSchema": ReviewSchema(a.Events),
@@ -275,7 +275,7 @@ func (a Advisor) HTTPHandler() http.Handler {
 }
 
 // ListenAndServe runs the advisor as an HTTP service at addr (e.g. "127.0.0.1:7600"),
-// with the MCP endpoint at /mcp. Configure it in skill-issue with
+// with the MCP endpoint at /mcp. Configure it in twocents with
 // {"url": "http://127.0.0.1:7600/mcp"}.
 func (a Advisor) ListenAndServe(addr string) error {
 	mux := http.NewServeMux()

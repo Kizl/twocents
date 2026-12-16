@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kizl/skill-issue/internal/audit"
+	"github.com/Kizl/twocents/internal/audit"
 )
 
 // Event types an advisor can subscribe to.
@@ -83,7 +83,7 @@ const (
 	StatePending    = "pending"    // produced, not yet shown to the agent
 	StateDelivered  = "delivered"  // shown to the agent
 	StateResolved   = "resolved"   // evidence no longer in the file
-	StateOverridden = "overridden" // agent marked the line `skill-issue: allow <rule>`
+	StateOverridden = "overridden" // agent marked the line `twocents: allow <rule>`
 	StateStale      = "stale"      // resolved before it was ever delivered
 )
 

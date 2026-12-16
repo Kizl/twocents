@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kizl/skill-issue/internal/core"
+	"github.com/Kizl/twocents/internal/core"
 )
 
 // Request is one review to run.
@@ -94,7 +94,7 @@ func (c *CLI) Complete(ctx context.Context, r Request) (Reply, error) {
 	cmd.Stdin = strings.NewReader(r.Prompt)
 	cmd.Dir = os.TempDir() // neutral cwd: don't load the project's agent settings or hooks
 	// The reviewer may itself be a coding agent with hooks; make sure our hooks no-op inside it.
-	cmd.Env = append(os.Environ(), "SKILL_ISSUE_DISABLE=1", "SKILL_ISSUE_ADVISOR="+r.Advisor)
+	cmd.Env = append(os.Environ(), "TWOCENTS_DISABLE=1", "TWOCENTS_ADVISOR="+r.Advisor)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	err = cmd.Run()
@@ -159,7 +159,7 @@ type Anthropic struct {
 
 func newAnthropic(cfg core.ModelConfig) *Anthropic {
 	base := cfg.BaseURL
-	for _, env := range []string{"SKILL_ISSUE_UPSTREAM", "ANTHROPIC_BASE_URL"} {
+	for _, env := range []string{"TWOCENTS_UPSTREAM", "ANTHROPIC_BASE_URL"} {
 		if base == "" {
 			base = os.Getenv(env)
 		}
@@ -195,7 +195,7 @@ func (a *Anthropic) Complete(ctx context.Context, r Request) (Reply, error) {
 	}
 	req.Header.Set("content-type", "application/json")
 	req.Header.Set("anthropic-version", "2023-06-01")
-	req.Header.Set("x-skill-issue-advisor", r.Advisor) // lets gateways attribute and cap advisor spend
+	req.Header.Set("x-twocents-advisor", r.Advisor) // lets gateways attribute and cap advisor spend
 	if a.APIKey != "" {
 		req.Header.Set("x-api-key", a.APIKey)
 	} else if a.AuthToken != "" {

@@ -13,20 +13,20 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kizl/skill-issue/internal/advisor/rules"
-	"github.com/Kizl/skill-issue/internal/audit"
-	"github.com/Kizl/skill-issue/internal/core"
-	"github.com/Kizl/skill-issue/internal/model"
+	"github.com/Kizl/twocents/internal/advisor/rules"
+	"github.com/Kizl/twocents/internal/audit"
+	"github.com/Kizl/twocents/internal/core"
+	"github.com/Kizl/twocents/internal/model"
 )
 
 const auditUsage = `usage:
-  skill-issue audit [list]                        findings, what the agent was told, and what came of each
-  skill-issue audit edits                         every reviewed edit, including the ones nobody flagged
-  skill-issue audit show <id>                     the full story of a finding or an edit
-  skill-issue audit stats                         per rule: reviews, results, your verdicts
-  skill-issue audit label <finding> right|wrong [note...]
-  skill-issue audit miss <edit> <rule> <line...>  a line that rule should have flagged
-  skill-issue audit export                        your verdicts as eval cases (JSON Lines), for skill-issue eval
+  twocents audit [list]                        findings, what the agent was told, and what came of each
+  twocents audit edits                         every reviewed edit, including the ones nobody flagged
+  twocents audit show <id>                     the full story of a finding or an edit
+  twocents audit stats                         per rule: reviews, results, your verdicts
+  twocents audit label <finding> right|wrong [note...]
+  twocents audit miss <edit> <rule> <line...>  a line that rule should have flagged
+  twocents audit export                        your verdicts as eval cases (JSON Lines), for twocents eval
 filters: --since 7d (default 30d)  --session ID  --rule NAME  --all (every project)  --json`
 
 func auditCmd(args []string) {
@@ -40,13 +40,13 @@ func auditCmd(args []string) {
 	switch sub {
 	case "label":
 		if len(args) < 2 || (args[1] != audit.Right && args[1] != audit.Wrong) {
-			log.Fatal("usage: skill-issue audit label <finding> right|wrong [note...]")
+			log.Fatal("usage: twocents audit label <finding> right|wrong [note...]")
 		}
 		labelFinding(dir, args[0], args[1], strings.Join(args[2:], " "))
 		return
 	case "miss":
 		if len(args) < 3 {
-			log.Fatal("usage: skill-issue audit miss <edit> <rule> <line...>")
+			log.Fatal("usage: twocents audit miss <edit> <rule> <line...>")
 		}
 		labelMiss(dir, args[0], args[1], strings.Join(args[2:], " "))
 		return
@@ -206,7 +206,7 @@ func auditCmd(args []string) {
 		}
 	case "show":
 		if len(pos) != 1 {
-			log.Fatal("usage: skill-issue audit show <id>")
+			log.Fatal("usage: twocents audit show <id>")
 		}
 		show(dir, recs, labels, pos[0])
 	default:
@@ -221,7 +221,7 @@ func labelFinding(dir, id, verdict, note string) {
 	}
 	s := findStory(audit.Stories(recs, nil), id)
 	if s == nil {
-		log.Fatalf("no finding %s (ids are in `skill-issue audit --all`)", id)
+		log.Fatalf("no finding %s (ids are in `twocents audit --all`)", id)
 	}
 	f := s.Finding
 	if err := audit.AddLabel(dir, audit.Label{Finding: f.Finding, Event: f.Event, Project: f.Project, Advisor: f.Advisor, Rule: f.Rule,
@@ -243,11 +243,11 @@ func labelMiss(dir, id, rule, line string) {
 		}
 	}
 	if ev == nil {
-		log.Fatalf("no edit %s (ids are in `skill-issue audit edits --all`)", id)
+		log.Fatalf("no edit %s (ids are in `twocents audit edits --all`)", id)
 	}
 	line = strings.TrimSpace(line)
 	if l, ok := core.QuotedLine(addedLines(ev.Diff), line); !ok || strings.TrimSpace(l.Text) != line {
-		log.Fatalf("that edit did not add this exact line: %s\nsee `skill-issue audit show %s`", line, ev.Event)
+		log.Fatalf("that edit did not add this exact line: %s\nsee `twocents audit show %s`", line, ev.Event)
 	}
 	if err := audit.AddLabel(dir, audit.Label{Event: ev.Event, Project: ev.Project, Advisor: "rules", Rule: rule, File: ev.File,
 		Diff: ev.Diff, Evidence: line, Verdict: audit.Missed}); err != nil {
@@ -371,7 +371,7 @@ func evalCmd(args []string) {
 	log.SetFlags(0)
 	flags, pos := parseArgs(args, map[string]bool{"n": true, "rule": true, "parallel": true})
 	if len(pos) != 1 {
-		log.Fatal("usage: skill-issue eval <cases.jsonl> [--n N] [--rule NAME] [--parallel N]")
+		log.Fatal("usage: twocents eval <cases.jsonl> [--n N] [--rule NAME] [--parallel N]")
 	}
 	cases, err := audit.ReadCases(pos[0])
 	if err != nil {

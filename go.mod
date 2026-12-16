@@ -1,3 +1,3 @@
-module github.com/Kizl/skill-issue
+module github.com/Kizl/twocents
 
 go 1.22

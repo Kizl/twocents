@@ -53,7 +53,7 @@ func writable(rel string) bool {
 }
 
 func internalPath(rel string) bool {
-	return strings.HasPrefix(rel, ".git/") || strings.HasPrefix(rel, ".skill-issue/") || strings.Contains(rel, "/.skill-issue/")
+	return strings.HasPrefix(rel, ".git/") || strings.HasPrefix(rel, ".twocents/") || strings.Contains(rel, "/.twocents/")
 }
 
 func git(ctx context.Context, root string, args ...string) (string, error) {

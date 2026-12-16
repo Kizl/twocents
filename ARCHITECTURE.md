@@ -11,7 +11,7 @@
    Delivery has an attention budget.
 4. **Disagree openly.** Every finding is resolved, overridden with a visible marker, or
    still open. Silently ignoring a required finding is not an available outcome.
-5. **Fail open.** If skill-issue breaks, the agent keeps working without it.
+5. **Fail open.** If twocents breaks, the agent keeps working without it.
 
 ## Components
 
@@ -24,7 +24,7 @@ harness ──▶ adapter ──▶ core engine ──▶ advisors
 
 | Component | Package | Responsibility |
 |---|---|---|
-| Hook shim | `internal/hookshim` | `skill-issue hook claude <event>`: forwards stdin to the server, prints the reply, auto-starts the server, exits 0 even on errors (2 only to wake the agent) |
+| Hook shim | `internal/hookshim` | `twocents hook claude <event>`: forwards stdin to the server, prints the reply, auto-starts the server, exits 0 even on errors (2 only to wake the agent) |
 | Server | `internal/server` | unix socket (0600, one per user), one flock'd instance, idle exit, adapter routes |
 | Engine | `internal/core` | diffs against snapshots or git HEAD; event dispatch; filtering; dedupe; finding lifecycle; delivery budget; Stop logic |
 | Rules advisor | `internal/advisor/rules` | reads rule files on every event; one model call per applicable rule file, in parallel |
@@ -39,7 +39,7 @@ harness ──▶ adapter ──▶ core engine ──▶ advisors
 2. **PostToolUse(any tool)**: the engine re-checks pending findings against the current
    file and delivers what's still open, required findings first, capped by the budget.
    The shim prints `{"decision":"block","reason":...}`, which Claude Code shows to the agent.
-3. **PreToolUse(skill-issue's MCP tools only)**: the engine records which session the
+3. **PreToolUse(twocents's MCP tools only)**: the engine records which session the
    tool-use ID belongs to, so the MCP call that follows is routed to it. Never blocks.
 4. **Stop** runs two hooks at once, paired by a hash of their identical input:
    - `stop-required` waits up to `stop_wait_seconds` for reviews that may find a required
@@ -107,7 +107,7 @@ An external advisor is an MCP server (stdio) with one tool, `review`:
 
 ## The driving agent's channel
 
-`skill-issue mcp` is an MCP server that Claude Code launches. `connect` registers it in
+`twocents mcp` is an MCP server that Claude Code launches. `connect` registers it in
 `.mcp.json`, or at user scope through `claude mcp add`. It exposes two tools,
 `share_context` and `consult`, which become `context_shared` and `consult` events.
 
@@ -118,7 +118,7 @@ dropped, but the answer is kept.
 MCP calls are routed by tool-use ID, so concurrent sessions in one checkout stay
 separate. Claude Code sends no session ID with MCP requests, but each `tools/call`
 carries `_meta["claudecode/toolUseId"]`. The PreToolUse hook (matcher
-`mcp__skill-issue__.*`) receives the same `tool_use_id` together with the real
+`mcp__twocents__.*`) receives the same `tool_use_id` together with the real
 `session_id`, and runs before the call is made. The engine keeps that binding for ten
 minutes, and the MCP server forwards the ID with each call.
 
@@ -130,11 +130,11 @@ project's most recently active session.
 ## Roots and scope chains
 
 The project root is the git toplevel, the Perforce client root, the topmost
-`.skill-issue/` folder, or the current directory, checked in that order and cached per
+`.twocents/` folder, or the current directory, checked in that order and cached per
 directory.
 
-Config is a **chain** of scope directories: `~/.skill-issue` → `<root>/.skill-issue` → each
-nested `.skill-issue/` on the way to a directory. Each event uses a chain:
+Config is a **chain** of scope directories: `~/.twocents` → `<root>/.twocents` → each
+nested `.twocents/` on the way to a directory. Each event uses a chain:
 
 - `file_changed`: the chain for the edited file's directory
 - `task_started`, `task_clarified`, `consult`, `context_shared`: the chain for the session's directory
@@ -146,7 +146,7 @@ The engine keeps one advisor set per chain:
   so 50 packages don't start 50 processes. An advisor is stopped once no chain
   references it.
 - **Approval:** settings in a repo's scopes that could run or send something are left out until the user approves them
-  (`internal/core/trust.go`). `~/.skill-issue/trust.json` maps each scope folder to a digest of those settings, plus its lockfile if it
+  (`internal/core/trust.go`). `~/.twocents/trust.json` maps each scope folder to a digest of those settings, plus its lockfile if it
   uses packages. Any other digest means "not approved".
 - **Reloads:** each chain reloads when any config or lockfile in it changes.
 
@@ -165,24 +165,24 @@ can both run advisors as services.
 Subscriptions are read from the `review` tool's schema, following `$ref`, `allOf`,
 `anyOf` and `const`. That is how pydantic and zod emit nested models.
 
-The config is layered: the user's `~/.skill-issue/config.json`, then the repo's. Each
+The config is layered: the user's `~/.twocents/config.json`, then the repo's. Each
 advisor remembers which scope it came from, so its lockfile is resolved in the right
 place. The engine reloads advisors when any config or lockfile changes, in either scope.
 
 ## Package management
 
-Skill issue doesn't host anything. The MCP Registry is a catalog of `server.json`
+Twocents doesn't host anything. The MCP Registry is a catalog of `server.json`
 documents, and the code lives on npm, PyPI or as `.mcpb` bundles. The package manager
 (`internal/pkgmgr`) handles four things:
 
 1. **Resolve:** `GET /v0.1/servers/{name}/versions[/{version|latest}]`, then pick the
    first installable stdio package in the order `mcpb` → `npm` → `pypi`.
-2. **Install:** into `~/.skill-issue/advisors/<server>/<version>-<type>/`. It writes
+2. **Install:** into `~/.twocents/advisors/<server>/<version>-<type>/`. It writes
    to a temporary directory and renames it into place, so a failed install never
    leaves a half-written copy. Each install records its launch command in `install.json`.
 3. **Probe:** starts the advisor and runs the MCP handshake to read its declared
    events. A server without a `review` tool is rejected.
-4. **Lock:** `.skill-issue/advisors.lock` holds the version, integrity, launch arguments
+4. **Lock:** `.twocents/advisors.lock` holds the version, integrity, launch arguments
    and events. `install` reproduces it without the registry. At runtime, advisors are resolved from
    the lockfile and never installed on the fly, so a session can't stall on a download.
 
@@ -202,7 +202,7 @@ Locking the full dependency tree for npm and PyPI is future work.
 
 ## Audit trail
 
-`internal/audit` appends JSON Lines to `~/.skill-issue/audit/<day>.jsonl`. The engine writes five record types:
+`internal/audit` appends JSON Lines to `~/.twocents/audit/<day>.jsonl`. The engine writes five record types:
 `event` (an edit, task or question), `review` (one advisor's run, with each model call's raw response, tokens and cost),
 `finding` (kept, or dropped and why), `delivery` (the exact text shown) and `outcome`. `Stories` joins them by id.
 
@@ -220,10 +220,10 @@ Locking the full dependency tree for npm and PyPI is future work.
   review-gated updates); user-level advisors; HTTP advisors; Python SDKs; the driving
   agent's `share_context`/`consult` tools. Next: OCI images, git-based rule packs, full
   dependency locking, pre-edit snapshots (accurate diffs without git).
-- **v0.4:** proxy mode. The same server answers `/v1/messages`. `skill-issue run -- <agent>`
+- **v0.4:** proxy mode. The same server answers `/v1/messages`. `twocents run -- <agent>`
   chains to your existing gateway. Advice is appended to the latest tool result.
   Final turns are held back while required findings are open. Bedrock SigV4 is out of scope.
 - **v0.5:** a `command_run` event (test and build failures); `turn_end`; arbitration
-  between advisors (merging duplicates, resolving contradictions); `skill-issue explain <file>`.
+  between advisors (merging duplicates, resolving contradictions); `twocents explain <file>`.
 - **Later:** an OpenAI-compatible proxy format (Codex, OpenCode), Windows, and a
   conformance suite that replays sessions in both modes.

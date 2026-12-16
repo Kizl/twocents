@@ -24,7 +24,7 @@ func mkdirs(t *testing.T, paths ...string) {
 func TestResolveRootWithoutGit(t *testing.T) {
 	ws := t.TempDir() // not a git checkout: think Perforce or another VCS
 	pkg := filepath.Join(ws, "services", "billing")
-	mkdirs(t, filepath.Join(ws, ".skill-issue"), filepath.Join(pkg, ".skill-issue"), filepath.Join(pkg, "src"))
+	mkdirs(t, filepath.Join(ws, ".twocents"), filepath.Join(pkg, ".twocents"), filepath.Join(pkg, "src"))
 	t.Setenv("PATH", t.TempDir()) // no git, no p4
 	if got := ResolveRoot(filepath.Join(pkg, "src")); got != ws {
 		t.Fatalf("topmost marker: got %s want %s", got, ws)
@@ -46,19 +46,19 @@ func TestResolveRootPerforce(t *testing.T) {
 
 func TestScopeChainOrder(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("SKILL_ISSUE_HOME", home)
+	t.Setenv("TWOCENTS_HOME", home)
 	root := t.TempDir()
 	pkg := filepath.Join(root, "services", "billing")
-	mkdirs(t, filepath.Join(root, ".skill-issue"), filepath.Join(pkg, ".skill-issue"), filepath.Join(root, "web"))
+	mkdirs(t, filepath.Join(root, ".twocents"), filepath.Join(pkg, ".twocents"), filepath.Join(root, "web"))
 	got := ScopeChain(root, filepath.Join(pkg, "api"))
-	want := []string{home, filepath.Join(root, ".skill-issue"), filepath.Join(pkg, ".skill-issue")}
+	want := []string{home, filepath.Join(root, ".twocents"), filepath.Join(pkg, ".twocents")}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("chain %v want %v", got, want)
 	}
 	if c := ScopeChain(root, filepath.Join(root, "web")); len(c) != 2 {
 		t.Fatalf("web chain %v", c)
 	}
-	if NearestScope(root, filepath.Join(pkg, "api")) != filepath.Join(pkg, ".skill-issue") {
+	if NearestScope(root, filepath.Join(pkg, "api")) != filepath.Join(pkg, ".twocents") {
 		t.Fatal("NearestScope wrong")
 	}
 }
@@ -96,11 +96,11 @@ func TestMonorepoScopes(t *testing.T) {
 	root := t.TempDir()
 	billing := filepath.Join(root, "services", "billing")
 	web := filepath.Join(root, "web")
-	mkdirs(t, filepath.Join(root, ".skill-issue"), filepath.Join(billing, ".skill-issue"), web)
-	os.WriteFile(filepath.Join(root, ".skill-issue", "config.json"), []byte(`{"advisors":{"shared":{"command":"x"}}}`), 0o644)
-	os.WriteFile(filepath.Join(billing, ".skill-issue", "config.json"), []byte(`{"advisors":{"billing":{"command":"y"}}}`), 0o644)
-	approve(t, filepath.Join(root, ".skill-issue"))
-	approve(t, filepath.Join(billing, ".skill-issue"))
+	mkdirs(t, filepath.Join(root, ".twocents"), filepath.Join(billing, ".twocents"), web)
+	os.WriteFile(filepath.Join(root, ".twocents", "config.json"), []byte(`{"advisors":{"shared":{"command":"x"}}}`), 0o644)
+	os.WriteFile(filepath.Join(billing, ".twocents", "config.json"), []byte(`{"advisors":{"billing":{"command":"y"}}}`), 0o644)
+	approve(t, filepath.Join(root, ".twocents"))
+	approve(t, filepath.Join(billing, ".twocents"))
 	f := &countingFactory{created: map[string]int{}}
 	e := NewEngine(f, log.New(io.Discard, "", 0))
 
@@ -141,9 +141,9 @@ func TestExplicitSessionRouting(t *testing.T) {
 
 // A running engine must notice a removed config and a moved lockfile.
 func TestScopeReloads(t *testing.T) {
-	t.Setenv("SKILL_ISSUE_HOME", t.TempDir())
+	t.Setenv("TWOCENTS_HOME", t.TempDir())
 	root := t.TempDir()
-	rootCfg, pkgCfg := filepath.Join(root, ".skill-issue"), filepath.Join(root, "pkg", ".skill-issue")
+	rootCfg, pkgCfg := filepath.Join(root, ".twocents"), filepath.Join(root, "pkg", ".twocents")
 	mkdirs(t, rootCfg, pkgCfg)
 	put := func(dir, name, text string, age time.Duration) {
 		p := filepath.Join(dir, name)

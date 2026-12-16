@@ -31,7 +31,7 @@ def main(a):
     old = b.home / "audit/2020-01-01.jsonl"
     old.parent.mkdir()
     old.write_text("{}\n")
-    b.write(".skill-issue/rules/style.md", "---\npaths: [\"**/*.py\"]\n---\n1. `no-bad`: no BAD.\n")
+    b.write(".twocents/rules/style.md", "---\npaths: [\"**/*.py\"]\n---\n1. `no-bad`: no BAD.\n")
     b.write("base.py", "x = 0\n")
     b.commit()
 
@@ -59,11 +59,11 @@ def main(a):
     check("the exact text the agent saw is kept", s["Deliveries"][0]["text"].strip() == told[0].strip() and told[0], s["Deliveries"])
     call = s["Review"]["calls"][0]
     check("the raw answer and the rule text used are kept", "no-bad" in call["response"] and
-          (b.home / f"audit/rules/{call['rule_sha']}.md").read_text() == (b.repo / ".skill-issue/rules/style.md").read_text(), call)
+          (b.home / f"audit/rules/{call['rule_sha']}.md").read_text() == (b.repo / ".twocents/rules/style.md").read_text(), call)
     b.hook("stop", "fix")
     check("finishing the turn does not record the fix twice", len(stories("fix")[0]["Outcomes"]) == 1, stories("fix")[0]["Outcomes"])
     shown = cli("audit", "show", s["Finding"]["finding"][:6])
-    check("show tells the whole story", all(t in shown for t in ("+BAD = 1", "bad line", "[skill-issue]", "fixed by edit", "+good = 1")), shown)
+    check("show tells the whole story", all(t in shown for t in ("+BAD = 1", "bad line", "[twocents]", "fixed by edit", "+good = 1")), shown)
 
     run("shell", ("b.py", "BAD = 2\n"))
     b.write("b.py", "good = 2\n")  # changed by a shell command: no edit hook
@@ -76,7 +76,7 @@ def main(a):
     b.hook("stop", "ignore")
     check("advice the agent ignored is recorded", stories("ignore")[0]["Outcomes"][-1]["outcome"] == "ignored", stories("ignore"))
 
-    run("allow", ("d.py", "BAD = 4\n"), ("d.py", "BAD = 4  # skill-issue: allow no-bad needed here\n"))
+    run("allow", ("d.py", "BAD = 4\n"), ("d.py", "BAD = 4  # twocents: allow no-bad needed here\n"))
     check("an override is recorded", stories("allow")[0]["Outcomes"][-1]["outcome"] == "overridden", stories("allow"))
 
     run("near", ("n.py", "try:\n    f()\nexcept BAD:\n    pass\n"), ("n.py", "try:\n    f()\nexcept BAD:\n    raise\n"))

@@ -7,8 +7,8 @@ import (
 	"sort"
 )
 
-// LockFile lives in a scope dir: the repo's .skill-issue/ (committed, so every
-// teammate runs identical advisors) or the user's ~/.skill-issue/.
+// LockFile lives in a scope dir: the repo's .twocents/ (committed, so every
+// teammate runs identical advisors) or the user's ~/.twocents/.
 const LockFile = "advisors.lock"
 
 // Lock pins every packaged advisor in a repo.

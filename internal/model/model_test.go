@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kizl/skill-issue/internal/core"
+	"github.com/Kizl/twocents/internal/core"
 )
 
 func script(t *testing.T, body string) string {

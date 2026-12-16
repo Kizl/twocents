@@ -15,7 +15,7 @@ func TestClaudeIdempotentAndPreserving(t *testing.T) {
 	os.WriteFile(p, []byte(existing), 0o644)
 
 	for i := 0; i < 2; i++ {
-		if err := Claude(p, "/opt/my tools/skill-issue", false); err != nil {
+		if err := Claude(p, "/opt/my tools/twocents", false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -26,17 +26,17 @@ func TestClaudeIdempotentAndPreserving(t *testing.T) {
 		strings.Count(s, "hook claude user-prompt-submit") != 1 || strings.Count(s, "hook claude pre-tool-use") != 1 {
 		t.Fatalf("not idempotent:\n%s", s)
 	}
-	if !strings.Contains(s, `"matcher": "mcp__skill-issue__.*"`) {
-		t.Fatalf("pre-tool-use should only match skill-issue's MCP tools:\n%s", s)
+	if !strings.Contains(s, `"matcher": "mcp__twocents__.*"`) {
+		t.Fatalf("pre-tool-use should only match twocents's MCP tools:\n%s", s)
 	}
 	if !strings.Contains(s, "prettier") || !strings.Contains(s, `"model": "opus"`) {
 		t.Fatalf("clobbered existing settings:\n%s", s)
 	}
-	if !strings.Contains(s, `'/opt/my tools/skill-issue' hook claude`) {
+	if !strings.Contains(s, `'/opt/my tools/twocents' hook claude`) {
 		t.Fatalf("path not quoted:\n%s", s)
 	}
 
-	if err := Claude(p, "/opt/my tools/skill-issue", true); err != nil {
+	if err := Claude(p, "/opt/my tools/twocents", true); err != nil {
 		t.Fatal(err)
 	}
 	b, _ = os.ReadFile(p)
@@ -50,17 +50,17 @@ func TestClaudeIdempotentAndPreserving(t *testing.T) {
 func TestProjectMCP(t *testing.T) {
 	p := filepath.Join(t.TempDir(), ".mcp.json")
 	os.WriteFile(p, []byte(`{"mcpServers":{"other":{"command":"x"}}}`), 0o644)
-	if err := ProjectMCP(p, "/bin/skill-issue", false); err != nil {
+	if err := ProjectMCP(p, "/bin/twocents", false); err != nil {
 		t.Fatal(err)
 	}
-	ProjectMCP(p, "/bin/skill-issue", false)
+	ProjectMCP(p, "/bin/twocents", false)
 	b, _ := os.ReadFile(p)
-	if strings.Count(string(b), `"skill-issue"`) != 1 || !strings.Contains(string(b), `"other"`) || !strings.Contains(string(b), `"mcp"`) {
+	if strings.Count(string(b), `"twocents"`) != 1 || !strings.Contains(string(b), `"other"`) || !strings.Contains(string(b), `"mcp"`) {
 		t.Fatalf("%s", b)
 	}
-	ProjectMCP(p, "/bin/skill-issue", true)
+	ProjectMCP(p, "/bin/twocents", true)
 	b, _ = os.ReadFile(p)
-	if strings.Contains(string(b), "skill-issue") || !strings.Contains(string(b), "other") {
+	if strings.Contains(string(b), "twocents") || !strings.Contains(string(b), "other") {
 		t.Fatalf("remove: %s", b)
 	}
 }

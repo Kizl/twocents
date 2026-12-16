@@ -115,7 +115,7 @@ func setup(t *testing.T, events map[string][]string) (*Manager, string, *fakeReg
 			b, _ := os.ReadFile(in.Command)
 			return events[string(b)], nil
 		}}
-	return m, filepath.Join(t.TempDir(), ".skill-issue"), reg, &calls
+	return m, filepath.Join(t.TempDir(), ".twocents"), reg, &calls
 }
 
 func TestAddInstallUpdateFlow(t *testing.T) {

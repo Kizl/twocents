@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// approve does what `skill-issue trust` does after a yes.
+// approve does what `twocents trust` does after a yes.
 func approve(t *testing.T, scope string) {
 	t.Helper()
 	if _, digest := PendingTrust(scope); digest != "" {
@@ -19,9 +19,9 @@ func approve(t *testing.T, scope string) {
 
 func repoWith(t *testing.T, config string) (root, scope string) {
 	t.Helper()
-	t.Setenv("SKILL_ISSUE_HOME", t.TempDir())
+	t.Setenv("TWOCENTS_HOME", t.TempDir())
 	root = t.TempDir()
-	scope = filepath.Join(root, ".skill-issue")
+	scope = filepath.Join(root, ".twocents")
 	os.MkdirAll(scope, 0o755)
 	os.WriteFile(filepath.Join(scope, "config.json"), []byte(config), 0o644)
 	return root, scope

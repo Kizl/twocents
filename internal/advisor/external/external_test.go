@@ -16,8 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kizl/skill-issue/internal/core"
-	"github.com/Kizl/skill-issue/pkg/advisorsdk"
+	"github.com/Kizl/twocents/internal/core"
+	"github.com/Kizl/twocents/pkg/advisorsdk"
 )
 
 type duplex struct {
@@ -178,11 +178,11 @@ func TestEventsFromSchemaVariants(t *testing.T) {
 }
 
 // TestPythonSDKAdvisor runs a real advisor written with the official Python MCP
-// SDK, if one is available (set SKILL_ISSUE_TEST_PYTHON to its interpreter).
+// SDK, if one is available (set TWOCENTS_TEST_PYTHON to its interpreter).
 func TestPythonSDKAdvisor(t *testing.T) {
-	py, script := os.Getenv("SKILL_ISSUE_TEST_PYTHON"), os.Getenv("SKILL_ISSUE_TEST_PY_ADVISOR")
+	py, script := os.Getenv("TWOCENTS_TEST_PYTHON"), os.Getenv("TWOCENTS_TEST_PY_ADVISOR")
 	if py == "" || script == "" {
-		t.Skip("set SKILL_ISSUE_TEST_PYTHON and SKILL_ISSUE_TEST_PY_ADVISOR to run")
+		t.Skip("set TWOCENTS_TEST_PYTHON and TWOCENTS_TEST_PY_ADVISOR to run")
 	}
 	a, err := New("py", t.TempDir(), core.AdvisorConfig{Command: py, Args: []string{script}}, log.New(io.Discard, "", 0))
 	if err != nil {

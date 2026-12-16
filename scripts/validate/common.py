@@ -1,11 +1,11 @@
-"""Shared helpers: isolated repos, isolated skill-issue servers, hook and Claude runs."""
+"""Shared helpers: isolated repos, isolated twocents servers, hook and Claude runs."""
 import json, os, pty, signal, subprocess, tempfile, time, uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-BIN = Path(os.environ.get("SKILL_ISSUE_BIN", ROOT / "bin" / "skill-issue"))  # override to compare builds
-SHIFT = ROOT / "bin" / "skill-issue-pattern-shift"
-TOOLS = "Read,Edit,Write,Bash,mcp__skill-issue__consult,mcp__skill-issue__share_context"
+BIN = Path(os.environ.get("TWOCENTS_BIN", ROOT / "bin" / "twocents"))  # override to compare builds
+SHIFT = ROOT / "bin" / "twocents-pattern-shift"
+TOOLS = "Read,Edit,Write,Bash,mcp__twocents__consult,mcp__twocents__share_context"
 
 
 def sh(args, cwd, env=None, **kw):
@@ -13,7 +13,7 @@ def sh(args, cwd, env=None, **kw):
 
 
 class Box:
-    """One throwaway repo plus its own skill-issue home (socket, server, log)."""
+    """One throwaway repo plus its own twocents home (socket, server, log)."""
 
     project = "."  # where Claude Code was opened, relative to the repo
 
@@ -23,8 +23,8 @@ class Box:
         self.repo, self.home = self.dir / "svc", self.dir / "h"
         self.repo.mkdir(parents=True)
         self.home.mkdir()
-        assert len(str(self.home / "skill-issue.sock")) < 100, "unix socket path too long; use a shorter --out"
-        self.env = dict(os.environ, SKILL_ISSUE_HOME=str(self.home))
+        assert len(str(self.home / "twocents.sock")) < 100, "unix socket path too long; use a shorter --out"
+        self.env = dict(os.environ, TWOCENTS_HOME=str(self.home))
         self.env.pop("CLAUDECODE", None)
 
     def write(self, rel, text):
@@ -49,7 +49,7 @@ class Box:
         return out
 
     def connect(self, config):
-        self.write(".skill-issue/config.json", json.dumps(config, indent=1))
+        self.write(".twocents/config.json", json.dumps(config, indent=1))
         self.trust()
         r = sh([BIN, "connect", "claude", "."], self.repo, self.env)
         assert r.returncode == 0, r.stderr
@@ -103,7 +103,7 @@ class Box:
             time.sleep(0.1)
 
     def log(self):
-        p = self.home / "skill-issue.log"
+        p = self.home / "twocents.log"
         return p.read_text() if p.exists() else ""
 
     def close(self):

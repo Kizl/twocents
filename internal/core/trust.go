@@ -14,7 +14,7 @@ import (
 
 // A repo's config.json comes from whoever wrote the repo. These are the parts of
 // it that could run programs, send data somewhere or read files outside the
-// repo. They're ignored until the user approves them (`skill-issue trust`), and
+// repo. They're ignored until the user approves them (`twocents trust`), and
 // again whenever they change. Everything else in a repo's config just works.
 type asks struct {
 	Advisors map[string]AdvisorConfig

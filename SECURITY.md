@@ -1,6 +1,6 @@
 # Security model
 
-**What skill-issue sees.** The hook payloads: tool names, file paths, session ids, your messages, and your answers when the agent asks you
+**What twocents sees.** The hook payloads: tool names, file paths, session ids, your messages, and your answers when the agent asks you
 something. It reads the files the agent edits. In a git checkout it also runs `git status` and reads the changed files it lists.
 
 **Where data goes.** There is no telemetry. Code leaves your machine only through what you turn on:
@@ -11,27 +11,27 @@ something. It reads the files the agent edits. In a git checkout it also runs `g
   model, and some search the web. HTTP advisors get all of it over the network.
 - **Package commands** (`add`, `update`, `install`) contact the registry and the package host. They send no code.
 
-**On your disk.** Every review is recorded in `~/.skill-issue/audit/`, readable only by you, for 90 days. That includes your code, and your messages if you share
+**On your disk.** Every review is recorded in `~/.twocents/audit/`, readable only by you, for 90 days. That includes your code, and your messages if you share
 them. See "Auditing your reviewers" in the README to turn it off.
 
-**Repos you don't trust.** A repo's own `.skill-issue/config.json` can't run programs, send data anywhere, change where packages come from or
-read rules from outside the repo until you approve it with `skill-issue trust`, at a terminal. A change needs approval again. Some limits:
+**Repos you don't trust.** A repo's own `.twocents/config.json` can't run programs, send data anywhere, change where packages come from or
+read rules from outside the repo until you approve it with `twocents trust`, at a terminal. A change needs approval again. Some limits:
 
 - Approval covers the command, not the contents of a script it runs. If the script is in the repo, a later change to it isn't
   noticed.
 - A repo's rules apply without approval. They're text in a reviewer's prompt, and can only produce advice for the agent. A hostile
   repo could use them to give bad advice, as it could with its own `CLAUDE.md`.
-- It stops a repo, not an agent: an agent that can already run any command as you can also edit `~/.skill-issue/`.
+- It stops a repo, not an agent: an agent that can already run any command as you can also edit `~/.twocents/`.
 
-**Local access.** The server listens only on a unix socket with mode 0600 in `~/.skill-issue/`.
+**Local access.** The server listens only on a unix socket with mode 0600 in `~/.twocents/`.
 No TCP port is opened.
 
 **Advisor isolation.** Built-in advisors run in-process. External advisors run as
-separate processes and can read anything the user can. Skill Issue controls what it *sends*
+separate processes and can read anything the user can. Twocents controls what it *sends*
 them, not what they can *access*. Only install advisors you trust.
 
 **Installing advisors.** Advisors run with your user's permissions and see your code, so
-skill-issue takes these precautions:
+twocents takes these precautions:
 
 - `.mcpb` bundles are refused unless they have a published SHA-256, and they are
   checked against it. Archive entries that would escape the install folder, and
@@ -49,7 +49,7 @@ the network. Run it on localhost, or use HTTPS. Keep tokens in environment varia
 **The driving agent's tools.** `share_context` and `consult` send only what the agent
 writes, and only to advisors you've given `"context"` consent.
 
-**Failure behavior.** Every error path exits 0 and prints nothing, so a broken skill-issue
+**Failure behavior.** Every error path exits 0 and prints nothing, so a broken twocents
 never blocks the agent.
 
 Please report vulnerabilities privately via GitHub security advisories.

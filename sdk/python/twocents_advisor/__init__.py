@@ -1,6 +1,6 @@
-"""Write a skill-issue advisor in Python with no dependencies.
+"""Write a twocents advisor in Python with no dependencies.
 
-    from skill_issue_advisor import Advisor, Advice
+    from twocents_advisor import Advisor, Advice
 
     advisor = Advisor("my-watcher", events=["task_started", "file_changed"])
 
@@ -14,7 +14,7 @@
         return []
 
     if __name__ == "__main__":
-        advisor.run()          # stdio: skill-issue starts it per project
+        advisor.run()          # stdio: twocents starts it per project
         # advisor.run(http=("127.0.0.1", 7600))  # one service for every session
 
 An advisor is an MCP server with one tool, "review". This module speaks just
@@ -110,7 +110,7 @@ class Advisor:
     def __init__(self, name: str, events: Iterable[str], version: str = "0.0.0", description: str = ""):
         self.name, self.version = name, version
         self.events = list(events)
-        self.description = description or "skill-issue advisor: review an event from a coding agent session."
+        self.description = description or "twocents advisor: review an event from a coding agent session."
         self._review: Callable[[Event], Iterable] | None = None
 
     def review(self, fn: Callable[[Event], Iterable]):

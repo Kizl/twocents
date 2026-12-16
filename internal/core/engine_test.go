@@ -90,7 +90,7 @@ func TestDeliverOnceAndFilters(t *testing.T) {
 	if strings.Count(out, "\n- [") != 1 {
 		t.Fatalf("hallucinated/low-confidence findings leaked: %q", out)
 	}
-	if !strings.Contains(out, "skill-issue: allow <rule>") {
+	if !strings.Contains(out, "twocents: allow <rule>") {
 		t.Error("message should explain the override marker")
 	}
 	if again := f.e.Deliver(f.root, "s1"); again != "" {
@@ -159,7 +159,7 @@ func TestRequiredReRaisedOnceThenOverride(t *testing.T) {
 		t.Fatalf("looped: %q", out)
 	}
 	// Explicit override clears it for good.
-	f.write(base + line + "  # skill-issue: allow bad — user asked for it\n")
+	f.write(base + line + "  # twocents: allow bad — user asked for it\n")
 	if out := f.e.Stop(f.root, "s1", false); out != "" {
 		t.Fatalf("override not honored: %q", out)
 	}
@@ -186,9 +186,9 @@ func TestAttentionBudget(t *testing.T) {
 
 func TestIgnoresStateDirAndOutsideFiles(t *testing.T) {
 	f := newFixture(t, 0)
-	os.MkdirAll(filepath.Join(f.root, ".skill-issue"), 0o755)
-	os.WriteFile(filepath.Join(f.root, ".skill-issue", "x.md"), []byte("BAD\n"), 0o644)
-	f.e.FileChanged(f.root, "s1", filepath.Join(f.root, ".skill-issue", "x.md"))
+	os.MkdirAll(filepath.Join(f.root, ".twocents"), 0o755)
+	os.WriteFile(filepath.Join(f.root, ".twocents", "x.md"), []byte("BAD\n"), 0o644)
+	f.e.FileChanged(f.root, "s1", filepath.Join(f.root, ".twocents", "x.md"))
 	f.e.FileChanged(f.root, "s1", "/etc/hosts")
 	if f.e.Inflight() != 0 {
 		t.Fatal("dispatched for ignored file")
@@ -215,8 +215,8 @@ func (t *taskAdvisor) Review(ctx context.Context, ev Event) ([]Finding, error) {
 func taskEngine(t *testing.T, delay time.Duration, waitMs int) (*Engine, string) {
 	root := t.TempDir()
 	os.WriteFile(filepath.Join(root, "canonical.py"), []byte("ok\n"), 0o644)
-	os.MkdirAll(filepath.Join(root, ".skill-issue"), 0o755)
-	os.WriteFile(filepath.Join(root, ".skill-issue", "config.json"), []byte(fmt.Sprintf(`{"task_start_wait_ms": %d}`, waitMs)), 0o644)
+	os.MkdirAll(filepath.Join(root, ".twocents"), 0o755)
+	os.WriteFile(filepath.Join(root, ".twocents", "config.json"), []byte(fmt.Sprintf(`{"task_start_wait_ms": %d}`, waitMs)), 0o644)
 	adv := &taskAdvisor{delay: delay, ref: "canonical.py"}
 	return NewEngine(BuiltinOnly(func(string, Config) []Advisor { return []Advisor{adv} }), log.New(io.Discard, "", 0)), root
 }

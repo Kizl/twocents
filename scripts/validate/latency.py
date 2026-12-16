@@ -29,7 +29,7 @@ MANY = ("Create these five files one at a time, in this order, with a separate W
 def session(out, prompt, enforcement, model, oneshot=False, quiet=25):
     """Runs one session the way the desktop app does: stdin stays open after Claude finishes a turn."""
     b = Box(out)
-    b.write(".skill-issue/rules/clock.md", RULE % enforcement)
+    b.write(".twocents/rules/clock.md", RULE % enforcement)
     b.write("README.md", "utils\n")
     b.commit()
     b.connect({})

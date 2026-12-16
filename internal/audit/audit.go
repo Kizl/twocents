@@ -39,7 +39,7 @@ const Kept = "kept" // anything else is the reason it was dropped
 // Outcomes of a finding. The last one recorded wins.
 const (
 	Fixed      = "fixed"      // the line is gone from the file after the agent was told
-	Overridden = "overridden" // the line carries a `skill-issue: allow` marker
+	Overridden = "overridden" // the line carries a `twocents: allow` marker
 	Ignored    = "ignored"    // the agent finished its turn and the line is still there
 	Nearby     = "nearby"     // the line is unchanged, but the agent edited right next to it: a person has to judge
 	Reopened   = "reopened"   // the line came back
@@ -111,7 +111,7 @@ type Log struct {
 	failed bool
 }
 
-// Dir is where records are kept under a skill-issue home.
+// Dir is where records are kept under a twocents home.
 func Dir(home string) string { return filepath.Join(home, "audit") }
 
 // Open returns a log writing under dir, after deleting daily files older than

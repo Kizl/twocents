@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Kizl/skill-issue/internal/core"
+	"github.com/Kizl/twocents/internal/core"
 )
 
 type answerAdvisor struct{}
@@ -57,7 +57,7 @@ func TestConsultRoutedByToolUseID(t *testing.T) {
 
 	hook("user-prompt-submit", map[string]any{"session_id": "resumed", "cwd": root, "prompt": "hi"})
 	if out := hook("pre-tool-use", map[string]any{"session_id": "resumed", "cwd": root,
-		"tool_name": "mcp__skill-issue__consult", "tool_use_id": "toolu_1"}); strings.Contains(out, "block") {
+		"tool_name": "mcp__twocents__consult", "tool_use_id": "toolu_1"}); strings.Contains(out, "block") {
 		t.Fatalf("pre-tool-use must never block: %s", out)
 	}
 	out := post("/v1/agent/consult", AgentRequest{ProjectDir: root, Session: "fresh-env", ToolUseID: "toolu_1", Text: "q1"})
@@ -112,7 +112,7 @@ func TestBackgroundNoticeIsNotATask(t *testing.T) {
 
 func TestNoticesFromTheDesktopApp(t *testing.T) {
 	wake := "<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>\n" +
-		"<system-reminder>\nStop hook blocking error from command \"Stop\": [skill-issue] 1 note(s)\n</system-reminder>"
+		"<system-reminder>\nStop hook blocking error from command \"Stop\": [twocents] 1 note(s)\n</system-reminder>"
 	session := "<system-reminder>\nThe session \"x\" finished a turn\n</system-reminder>\n<system-reminder>\nLinked sessions now\n</system-reminder>\n\n" +
 		"<side-sessions-event>None of the sessions is working now.</side-sessions-event>"
 	for _, p := range []string{wake, session} {

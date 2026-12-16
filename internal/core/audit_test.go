@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kizl/skill-issue/internal/audit"
+	"github.com/Kizl/twocents/internal/audit"
 )
 
 func TestQuotedLine(t *testing.T) {
@@ -50,7 +50,7 @@ func (auditAdvisor) Review(ctx context.Context, ev Event) ([]Finding, error) {
 }
 
 func TestAuditTrail(t *testing.T) {
-	t.Setenv("SKILL_ISSUE_HOME", t.TempDir())
+	t.Setenv("TWOCENTS_HOME", t.TempDir())
 	root, dir := t.TempDir(), filepath.Join(t.TempDir(), "audit")
 	e := NewEngine(BuiltinOnly(func(string, Config) []Advisor { return []Advisor{auditAdvisor{}} }), log.New(io.Discard, "", 0))
 	e.Audit = audit.Open(dir, 0, nil)
@@ -92,12 +92,12 @@ func TestStatus(t *testing.T) {
 	for text, want := range map[string]string{
 		"  fs.rm(p);\n":      "open",
 		"  deps.fs.rm(p);\n": StateResolved,
-		"  fs.rm(p); // skill-issue: allow no-io needed\n":              StateOverridden,
-		"  // skill-issue: allow no-io needed\n  fs.rm(p);\n":           StateOverridden,
-		"  fs.rm(p);\n  // skill-issue: allow rules/r/no-io needed\n":   StateOverridden,
-		"  fs.rm(p);\n  x(); // skill-issue: allow no-io for x only\n":  "open",
-		"  fs.rm(p);\n  // skill-issue: allow another-rule\n":           "open",
-		"  fs.rm(p); // skill-issue: allow no-io once\n\n  fs.rm(p);\n": "open",
+		"  fs.rm(p); // twocents: allow no-io needed\n":              StateOverridden,
+		"  // twocents: allow no-io needed\n  fs.rm(p);\n":           StateOverridden,
+		"  fs.rm(p);\n  // twocents: allow rules/r/no-io needed\n":   StateOverridden,
+		"  fs.rm(p);\n  x(); // twocents: allow no-io for x only\n":  "open",
+		"  fs.rm(p);\n  // twocents: allow another-rule\n":           "open",
+		"  fs.rm(p); // twocents: allow no-io once\n\n  fs.rm(p);\n": "open",
 	} {
 		os.WriteFile(filepath.Join(root, "a.ts"), []byte(text), 0o644)
 		if got := status(root, f); got != want {

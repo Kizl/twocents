@@ -1,10 +1,10 @@
-// Command skill-issue applies coding-agent skills by watching agent output.
+// Command twocents applies coding-agent skills by watching agent output.
 //
-//	skill-issue connect claude [--user] [dir]   install hooks into Claude Code settings
-//	skill-issue init [dir]                      create .skill-issue/ with an example rule
-//	skill-issue status                          show the running server's state
-//	skill-issue serve                           run the local server (started automatically)
-//	skill-issue hook claude <event>             hook entry point (called by the harness)
+//	twocents connect claude [--user] [dir]   install hooks into Claude Code settings
+//	twocents init [dir]                      create .twocents/ with an example rule
+//	twocents status                          show the running server's state
+//	twocents serve                           run the local server (started automatically)
+//	twocents hook claude <event>             hook entry point (called by the harness)
 package main
 
 import (
@@ -22,16 +22,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kizl/skill-issue/internal/advisor/external"
-	"github.com/Kizl/skill-issue/internal/advisor/rules"
-	"github.com/Kizl/skill-issue/internal/agentmcp"
-	"github.com/Kizl/skill-issue/internal/audit"
-	"github.com/Kizl/skill-issue/internal/connect"
-	"github.com/Kizl/skill-issue/internal/core"
-	"github.com/Kizl/skill-issue/internal/hookshim"
-	"github.com/Kizl/skill-issue/internal/model"
-	"github.com/Kizl/skill-issue/internal/pkgmgr"
-	"github.com/Kizl/skill-issue/internal/server"
+	"github.com/Kizl/twocents/internal/advisor/external"
+	"github.com/Kizl/twocents/internal/advisor/rules"
+	"github.com/Kizl/twocents/internal/agentmcp"
+	"github.com/Kizl/twocents/internal/audit"
+	"github.com/Kizl/twocents/internal/connect"
+	"github.com/Kizl/twocents/internal/core"
+	"github.com/Kizl/twocents/internal/hookshim"
+	"github.com/Kizl/twocents/internal/model"
+	"github.com/Kizl/twocents/internal/pkgmgr"
+	"github.com/Kizl/twocents/internal/server"
 )
 
 var version = "0.3.0-dev.3"
@@ -69,7 +69,7 @@ func main() {
 	case "add", "install", "outdated", "update", "list", "remove":
 		packageCmd(os.Args[1], args)
 	case "version", "--version":
-		fmt.Println("skill-issue", version)
+		fmt.Println("twocents", version)
 	default:
 		usage()
 	}
@@ -77,21 +77,21 @@ func main() {
 
 func usage() {
 	fmt.Fprint(os.Stderr, `usage:
-  skill-issue connect claude [--user] [--remove] [dir]
-  skill-issue init [dir]
-  skill-issue trust [dir]                 see and approve what a repo's config wants to run or send
-  skill-issue status
-  skill-issue audit [list|edits|show|stats|label|miss|export]   what advisors saw, said and changed
-  skill-issue eval <cases.jsonl> [--n N] [--rule NAME]          replay labelled cases against the current rules
-  skill-issue add <registry-name> [--name N] [--version V] [--update pin|patch|minor|latest] [--share prompt] [--registry URL]
-  skill-issue install                     install the advisors pinned in .skill-issue/advisors.lock
-  skill-issue list | outdated
-  skill-issue update [names...] [--latest] [--yes] [--check]
-  skill-issue remove <name>
+  twocents connect claude [--user] [--remove] [dir]
+  twocents init [dir]
+  twocents trust [dir]                 see and approve what a repo's config wants to run or send
+  twocents status
+  twocents audit [list|edits|show|stats|label|miss|export]   what advisors saw, said and changed
+  twocents eval <cases.jsonl> [--n N] [--rule NAME]          replay labelled cases against the current rules
+  twocents add <registry-name> [--name N] [--version V] [--update pin|patch|minor|latest] [--share prompt] [--registry URL]
+  twocents install                     install the advisors pinned in .twocents/advisors.lock
+  twocents list | outdated
+  twocents update [names...] [--latest] [--yes] [--check]
+  twocents remove <name>
   (package commands act on the repo containing the current directory; -C <dir> picks another,
    --user manages advisors for every session on this machine)
-  skill-issue serve
-  skill-issue version
+  twocents serve
+  twocents version
 `)
 	os.Exit(2)
 }
@@ -133,7 +133,7 @@ func serve() {
 		s.Engine.Audit = audit.Open(audit.Dir(core.Home()), cfg.Audit.KeepDays, logger)
 	}
 	idle := 30 * time.Minute
-	if v, err := time.ParseDuration(os.Getenv("SKILL_ISSUE_IDLE_TIMEOUT")); err == nil {
+	if v, err := time.ParseDuration(os.Getenv("TWOCENTS_IDLE_TIMEOUT")); err == nil {
 		idle = v
 	}
 	if err := s.ListenAndServe(server.SocketPath(), idle); err != nil {
@@ -157,6 +157,10 @@ func connectCmd(args []string) {
 		case "--remove":
 			remove = true
 		default:
+			if strings.HasPrefix(a, "-") { // or "--help" becomes a directory with settings written into it
+				fmt.Fprintln(os.Stderr, "usage: twocents connect claude [--user] [--remove] [dir]")
+				os.Exit(2)
+			}
 			dir = a
 		}
 	}
@@ -178,7 +182,7 @@ func connectCmd(args []string) {
 		log.Fatal(err)
 	}
 	if remove {
-		fmt.Println("removed skill-issue hooks from", settings)
+		fmt.Println("removed twocents hooks from", settings)
 	} else {
 		fmt.Println("hooks:", settings)
 	}
@@ -213,7 +217,7 @@ make it checkable from a diff alone:
 2. ` + "`bounded-retry`" + `: retry loops need a max attempt count and backoff; no ` + "`while True`" + ` retries.
 `
 
-// initCmd creates a .skill-issue/ scope. With no argument it's the repo root;
+// initCmd creates a .twocents/ scope. With no argument it's the repo root;
 // with a directory (e.g. services/billing) it's a nested scope whose rules and
 // advisors apply only to files under that directory.
 func initCmd(args []string) {
@@ -223,7 +227,7 @@ func initCmd(args []string) {
 	} else {
 		dir = core.ResolveRoot("")
 	}
-	rulesDir := filepath.Join(dir, ".skill-issue", "rules")
+	rulesDir := filepath.Join(dir, ".twocents", "rules")
 	if err := os.MkdirAll(rulesDir, 0o755); err != nil {
 		log.Fatal(err)
 	}
@@ -235,7 +239,7 @@ func initCmd(args []string) {
 		fmt.Println("wrote", p)
 	}
 	if root := core.ResolveRoot(dir); root != dir {
-		fmt.Printf("nested scope: applies to files under %s, layered on %s/.skill-issue\n", dir, root)
+		fmt.Printf("nested scope: applies to files under %s, layered on %s/.twocents\n", dir, root)
 	} else {
 		fmt.Println("rules are also read from .claude/skills/*/SKILL.md")
 	}
@@ -291,7 +295,7 @@ func status() {
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
 		}}}
-	resp, err := client.Get("http://skill-issue/v1/status")
+	resp, err := client.Get("http://twocents/v1/status")
 	if err != nil {
 		fmt.Println("server not running (it starts on the first hook call)")
 		return
@@ -347,8 +351,8 @@ func packageCmd(cmd string, args []string) {
 	}
 	here, _ = filepath.Abs(here)
 	root := core.ResolveRoot(here)
-	// --user manages advisors for every session on this machine (~/.skill-issue).
-	// Otherwise: the nearest .skill-issue/ at or above the current directory, up
+	// --user manages advisors for every session on this machine (~/.twocents).
+	// Otherwise: the nearest .twocents/ at or above the current directory, up
 	// to the repo root, so in a monorepo you manage a package's advisors from
 	// inside the package. Commit that folder's config.json and advisors.lock.
 	scope, dir := "repo", core.NearestScope(root, here)
@@ -380,13 +384,13 @@ func packageCmd(cmd string, args []string) {
 			}
 		}
 	} else if waiting != "" {
-		defer fmt.Printf("this repo's advisors won't run until you approve them: skill-issue trust %q\n", filepath.Dir(dir))
+		defer fmt.Printf("this repo's advisors won't run until you approve them: twocents trust %q\n", filepath.Dir(dir))
 	}
 	defer func() { keepTrust() }()
 	switch cmd {
 	case "add":
 		if len(pos) != 1 {
-			log.Fatal("usage: skill-issue add <registry-name> [--name N] [--version V] [--update POLICY] [--share prompt]")
+			log.Fatal("usage: twocents add <registry-name> [--name N] [--version V] [--update POLICY] [--share prompt]")
 		}
 		if _, err := m.Add(ctx, dir, pos[0], pkgmgr.AddOptions{Name: last(flags, "name"), Version: last(flags, "version"),
 			Policy: last(flags, "update"), Share: flags["share"]}); err != nil {
@@ -407,7 +411,7 @@ func packageCmd(cmd string, args []string) {
 			log.Fatal(err)
 		}
 		if len(lock.Advisors) == 0 {
-			fmt.Println("no packaged advisors (add one with `skill-issue add <registry-name>`)")
+			fmt.Println("no packaged advisors (add one with `twocents add <registry-name>`)")
 		}
 		for _, name := range sortedNames(lock.Advisors) {
 			e := lock.Advisors[name]
@@ -470,7 +474,7 @@ func packageCmd(cmd string, args []string) {
 		}
 	case "remove":
 		if len(pos) != 1 {
-			log.Fatal("usage: skill-issue remove <name>")
+			log.Fatal("usage: twocents remove <name>")
 		}
 		if err := m.Remove(dir, pos[0]); err != nil {
 			log.Fatal(err)

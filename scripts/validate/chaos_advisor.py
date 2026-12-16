@@ -7,7 +7,7 @@ import json, os, re, sys, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sdk" / "python"))
-from skill_issue_advisor import Advisor, Advice
+from twocents_advisor import Advisor, Advice
 
 advisor = Advisor("chaos", events=["task_started", "file_changed", "context_shared", "consult"])
 

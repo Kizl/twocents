@@ -1,4 +1,4 @@
-// Package connect wires skill-issue into a harness's own config. Users never edit
+// Package connect wires twocents into a harness's own config. Users never edit
 // hook entries by hand.
 package connect
 
@@ -13,7 +13,7 @@ import (
 
 const marker = " hook claude " // identifies our entries for idempotent re-install/uninstall
 
-// Claude writes (or removes) skill-issue's hook entries in a Claude Code settings
+// Claude writes (or removes) twocents's hook entries in a Claude Code settings
 // file, preserving everything else. Cursor reads the same file.
 func Claude(settingsPath, exe string, remove bool) error {
 	data := map[string]any{}
@@ -68,7 +68,7 @@ func Claude(settingsPath, exe string, remove bool) error {
 		}
 		add("UserPromptSubmit", "", "user-prompt-submit", 10, false)
 		// Only for our own MCP tools: lets their calls be routed to the right session.
-		add("PreToolUse", "mcp__skill-issue__.*", "pre-tool-use", 5, false)
+		add("PreToolUse", "mcp__twocents__.*", "pre-tool-use", 5, false)
 		add("PostToolUse", "*", "post-tool-use", 10, false)
 		// The agent waits for required rules. The other reviews finish in the
 		// background and wake it only if they found something. Where background
@@ -96,7 +96,7 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// ProjectMCP adds (or removes) the skill-issue MCP server in a project's
+// ProjectMCP adds (or removes) the twocents MCP server in a project's
 // .mcp.json, which Claude Code reads for project-scoped MCP servers.
 func ProjectMCP(path, exe string, remove bool) error {
 	data := map[string]any{}
@@ -112,9 +112,9 @@ func ProjectMCP(path, exe string, remove bool) error {
 		servers = map[string]any{}
 	}
 	if remove {
-		delete(servers, "skill-issue")
+		delete(servers, "twocents")
 	} else {
-		servers["skill-issue"] = map[string]any{"command": exe, "args": []string{"mcp"}}
+		servers["twocents"] = map[string]any{"command": exe, "args": []string{"mcp"}}
 	}
 	if len(servers) == 0 {
 		delete(data, "mcpServers")
@@ -135,13 +135,13 @@ func ProjectMCP(path, exe string, remove bool) error {
 func ClaudeUserMCP(exe string, remove bool) (string, error) {
 	claude, err := exec.LookPath("claude")
 	if err != nil {
-		return "", fmt.Errorf("claude CLI not found; run: claude mcp add --scope user skill-issue -- %s mcp", shellQuote(exe))
+		return "", fmt.Errorf("claude CLI not found; run: claude mcp add --scope user twocents -- %s mcp", shellQuote(exe))
 	}
-	exec.Command(claude, "mcp", "remove", "--scope", "user", "skill-issue").Run() // idempotent
+	exec.Command(claude, "mcp", "remove", "--scope", "user", "twocents").Run() // idempotent
 	if remove {
 		return "removed from user scope", nil
 	}
-	out, err := exec.Command(claude, "mcp", "add", "--scope", "user", "skill-issue", "--", exe, "mcp").CombinedOutput()
+	out, err := exec.Command(claude, "mcp", "add", "--scope", "user", "twocents", "--", exe, "mcp").CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("claude mcp add failed: %v: %s", err, out)
 	}

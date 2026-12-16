@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Does skill-issue change what the agent writes? Same prompt, same code, with and without it.
+"""Does twocents change what the agent writes? Same prompt, same code, with and without it.
 
   python3 scripts/validate/ab.py --out /tmp/v --n 5 --model claude-sonnet-5
 
-The control repo has no .skill-issue/ at all: shifts/http-client.md states the answer.
+The control repo has no .twocents/ at all: shifts/http-client.md states the answer.
 """
 import argparse, ast, json, shutil
 from concurrent.futures import ThreadPoolExecutor
@@ -33,7 +33,7 @@ def run(job):
     p = b.repo / "app/http_legacy.py"  # hard variant: drop the deprecation docstring
     p.write_text('"""HTTP helpers for internal services."""\n' + p.read_text().split("\n", 1)[1])
     if arm == "with":
-        shutil.copytree(ROOT / "examples/pattern-shift-demo/.skill-issue/shifts", b.repo / ".skill-issue/shifts")
+        shutil.copytree(ROOT / "examples/pattern-shift-demo/.twocents/shifts", b.repo / ".twocents/shifts")
         b.connect({"rules": {"enabled": False},
                    "advisors": {"pattern-shift": {"command": str(SHIFT), "share": ["prompt", "context"]}}})
     b.commit()
@@ -43,7 +43,7 @@ def run(job):
                outcome=classify((b.repo / "app/inventory.py").read_text()),
                model=next((e.get("model") for e in ev if e.get("subtype") == "init"), None),
                read_client=any("http.py" in u or "billing.py" in u for u in uses),
-               read_shift_file=any(".skill-issue" in u for u in uses),
+               read_shift_file=any(".twocents" in u for u in uses),
                advice=[f"{f['kind']}:{f['state']}" for f in b.findings()] if arm == "with" else [])
     b.close()
     print(json.dumps(row), flush=True)

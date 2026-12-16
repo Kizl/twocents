@@ -17,18 +17,18 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Kizl/skill-issue/internal/server"
+	"github.com/Kizl/twocents/internal/server"
 )
 
 // Timeouts per event; Stop may wait for in-flight reviews.
 var timeouts = map[string]time.Duration{"pre-tool-use": 3 * time.Second, "post-tool-use": 8 * time.Second, "user-prompt-submit": 8 * time.Second, "stop": 115 * time.Second,
 	"stop-required": 115 * time.Second, "stop-rest": 115 * time.Second}
 
-// Run handles `skill-issue hook <dialect> <event>`. It returns the exit
-// code: 0 even on errors, so the harness never treats skill-issue as a failed
+// Run handles `twocents hook <dialect> <event>`. It returns the exit
+// code: 0 even on errors, so the harness never treats twocents as a failed
 // hook, or 2 from a background hook to wake the agent with what's on stderr.
 func Run(dialect, event string, stdin io.Reader, stdout, stderr io.Writer) int {
-	if os.Getenv("SKILL_ISSUE_DISABLE") == "1" || os.Getenv("SKILL_ISSUE_MODE") == "proxy" {
+	if os.Getenv("TWOCENTS_DISABLE") == "1" || os.Getenv("TWOCENTS_MODE") == "proxy" {
 		return 0 // inside an advisor's own model call, or the proxy is handling this session
 	}
 	payload, err := io.ReadAll(io.LimitReader(stdin, 8<<20))
@@ -47,12 +47,12 @@ func Run(dialect, event string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
 		}},
 	}
-	url := fmt.Sprintf("http://skill-issue/v1/hook/%s/%s", dialect, event)
+	url := fmt.Sprintf("http://twocents/v1/hook/%s/%s", dialect, event)
 	resp, err := client.Post(url, "application/json", bytes.NewReader(body))
 	if err != nil {
 		// Server not running: start it, then retry briefly so this edit isn't lost.
 		if startErr := startServer(); startErr != nil {
-			fmt.Fprintf(stderr, "skill-issue: could not start server: %v\n", startErr)
+			fmt.Fprintf(stderr, "twocents: could not start server: %v\n", startErr)
 			return 0
 		}
 		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
@@ -61,7 +61,7 @@ func Run(dialect, event string, stdin io.Reader, stdout, stderr io.Writer) int {
 			}
 		}
 		if err != nil {
-			fmt.Fprintf(stderr, "skill-issue: server unavailable: %v\n", err)
+			fmt.Fprintf(stderr, "twocents: server unavailable: %v\n", err)
 			return 0
 		}
 	}
@@ -88,7 +88,7 @@ func Post(path string, body any, timeout time.Duration, out any) error {
 	client := &http.Client{Timeout: timeout, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", sock)
 	}}}
-	url := "http://skill-issue" + path
+	url := "http://twocents" + path
 	resp, err := client.Post(url, "application/json", bytes.NewReader(b))
 	if err != nil {
 		if err := startServer(); err != nil {
@@ -106,7 +106,7 @@ func Post(path string, body any, timeout time.Duration, out any) error {
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return fmt.Errorf("skill-issue server: %s", bytes.TrimSpace(msg))
+		return fmt.Errorf("twocents server: %s", bytes.TrimSpace(msg))
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }
@@ -119,7 +119,7 @@ func startServer() error {
 	if err := os.MkdirAll(server.Home(), 0o700); err != nil {
 		return err
 	}
-	logf, err := os.OpenFile(filepath.Join(server.Home(), "skill-issue.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	logf, err := os.OpenFile(filepath.Join(server.Home(), "twocents.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}

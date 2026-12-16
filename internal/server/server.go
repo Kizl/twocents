@@ -20,14 +20,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Kizl/skill-issue/internal/core"
+	"github.com/Kizl/twocents/internal/core"
 )
 
-// Home returns the skill-issue state directory ($SKILL_ISSUE_HOME or ~/.skill-issue).
+// Home returns the twocents state directory ($TWOCENTS_HOME or ~/.twocents).
 func Home() string { return core.Home() }
 
 // SocketPath is where the server listens.
-func SocketPath() string { return filepath.Join(Home(), "skill-issue.sock") }
+func SocketPath() string { return filepath.Join(Home(), "twocents.sock") }
 
 // HookRequest is what a hook shim forwards.
 type HookRequest struct {
@@ -287,7 +287,7 @@ func (s *Server) agentTool(w http.ResponseWriter, r *http.Request) {
 }
 
 // ListenAndServe serves on the unix socket until idle for idleTimeout (0 = never).
-// Only one server per SKILL_ISSUE_HOME runs; a second exits with ErrRunning.
+// Only one server per TWOCENTS_HOME runs; a second exits with ErrRunning.
 func (s *Server) ListenAndServe(sock string, idleTimeout time.Duration) error {
 	if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
 		return err
@@ -331,4 +331,4 @@ func (s *Server) ListenAndServe(sock string, idleTimeout time.Duration) error {
 }
 
 // ErrRunning means another server already owns the socket.
-var ErrRunning = fmt.Errorf("skill-issue server already running")
+var ErrRunning = fmt.Errorf("twocents server already running")

@@ -9,8 +9,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Kizl/skill-issue/internal/core"
-	"github.com/Kizl/skill-issue/internal/model"
+	"github.com/Kizl/twocents/internal/core"
+	"github.com/Kizl/twocents/internal/model"
 )
 
 type recordingModel struct {
@@ -30,9 +30,9 @@ func (m *recordingModel) Complete(_ context.Context, r model.Request) (model.Rep
 
 func TestReviewAppliesMatchingRulesOnly(t *testing.T) {
 	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, ".skill-issue", "rules"), 0o755)
+	os.MkdirAll(filepath.Join(root, ".twocents", "rules"), 0o755)
 	os.MkdirAll(filepath.Join(root, ".claude", "skills", "sql"), 0o755)
-	os.WriteFile(filepath.Join(root, ".skill-issue", "rules", "py.md"),
+	os.WriteFile(filepath.Join(root, ".twocents", "rules", "py.md"),
 		[]byte("---\nname: py\npaths: [\"**/*.py\"]\nenforcement: required\n---\n1. `no-print`: no print\n"), 0o644)
 	os.WriteFile(filepath.Join(root, ".claude", "skills", "sql", "SKILL.md"),
 		[]byte("---\nname: sql\npaths: migrations/**, **/*.sql\n---\nsql rules\n"), 0o644)
@@ -81,9 +81,9 @@ func TestParseTolerance(t *testing.T) {
 
 func TestRuleModel(t *testing.T) {
 	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, ".skill-issue", "rules"), 0o755)
+	os.MkdirAll(filepath.Join(root, ".twocents", "rules"), 0o755)
 	os.MkdirAll(filepath.Join(root, ".claude", "skills", "s"), 0o755)
-	os.WriteFile(filepath.Join(root, ".skill-issue", "rules", "hard.md"), []byte("---\nmodel: claude-sonnet-5-5\n---\nx\n"), 0o644)
+	os.WriteFile(filepath.Join(root, ".twocents", "rules", "hard.md"), []byte("---\nmodel: claude-sonnet-5-5\n---\nx\n"), 0o644)
 	os.WriteFile(filepath.Join(root, ".claude", "skills", "s", "SKILL.md"), []byte("---\nmodel: opus\n---\nx\n"), 0o644)
 	m := &recordingModel{reply: "[]"}
 	New(root, core.DefaultConfig(), m).Review(context.Background(), core.Event{Type: core.EventFileChanged, File: "a.py",

@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kizl/skill-issue/internal/hookshim"
-	"github.com/Kizl/skill-issue/internal/server"
+	"github.com/Kizl/twocents/internal/hookshim"
+	"github.com/Kizl/twocents/internal/server"
 )
 
 const (
@@ -115,8 +115,8 @@ func handle(m rpc, version string) (any, *rpcErr) {
 		return map[string]any{
 			"protocolVersion": p.ProtocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "skill-issue", "version": version},
-			"instructions": "skill-issue runs advisor agents alongside you. They may add notes to your tool results; " +
+			"serverInfo":      map[string]any{"name": "twocents", "version": version},
+			"instructions": "twocents runs advisor agents alongside you. They may add notes to your tool results; " +
 				"you stay in charge. Use share_context to explain your intent and consult to ask them questions.",
 		}, nil
 	case "ping":
@@ -158,7 +158,7 @@ func handle(m rpc, version string) (any, *rpcErr) {
 		if err != nil {
 			// Fail open: the agent carries on without advisors.
 			return map[string]any{"isError": true, "content": []any{map[string]any{"type": "text",
-				"text": fmt.Sprintf("skill-issue is unavailable (%v). Carry on without advisor input.", err)}}}, nil
+				"text": fmt.Sprintf("twocents is unavailable (%v). Carry on without advisor input.", err)}}}, nil
 		}
 		return map[string]any{"content": []any{map[string]any{"type": "text", "text": text}}}, nil
 	}

@@ -68,7 +68,7 @@ def reviewer(a):
     for name, (rule, code, edits) in CASES.items():
         if a.case and not name.startswith(a.case):
             continue
-        b.write(f".skill-issue/rules/{name}.md", f'---\nname: {name}\npaths: ["{name}/**"]\nenforcement: required\n---\n{rule}')
+        b.write(f".twocents/rules/{name}.md", f'---\nname: {name}\npaths: ["{name}/**"]\nenforcement: required\n---\n{rule}')
         for j, (label, (line, bad, *old)) in enumerate(edits.items()):
             for i in range(a.n):
                 rel = f"{name}/e{j}_{i}.py"
@@ -116,13 +116,13 @@ def session(a):
     b = Box(a.out)
     b.write("netutil.py", NETUTIL)
     b.write("app/__init__.py", "")
-    b.write(".skill-issue/rules/net.md", RULE)
+    b.write(".twocents/rules/net.md", RULE)
     b.connect({})
     b.commit()
     ev, res = b.claude(PROMPT, "run", a.model)
     b.settle()
     fs = [(f["rule"], f["enforcement"], f["state"], f["evidence"]) for f in b.findings()]
-    shown = [m for e in ev if e.get("type") == "user" for m in re.findall(r"Stop hook feedback:\s*\[skill-issue\]", json.dumps(e).replace("\\n", "\n"))]
+    shown = [m for e in ev if e.get("type") == "user" for m in re.findall(r"Stop hook feedback:\s*\[twocents\]", json.dumps(e).replace("\\n", "\n"))]
     print(f"session {b.dir.name}: error={res.get('is_error')} findings={fs} stop_blocks_in_stream={len(shown)}")
     print("  " + "\n  ".join(b.log().splitlines()[1:]))
     print("--- final app/fetch.py\n" + (b.repo / "app/fetch.py").read_text())

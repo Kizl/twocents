@@ -7,9 +7,9 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	// Never read the developer's real ~/.skill-issue during tests.
-	dir, _ := os.MkdirTemp("", "skill-issue-home")
-	os.Setenv("SKILL_ISSUE_HOME", dir)
+	// Never read the developer's real ~/.twocents during tests.
+	dir, _ := os.MkdirTemp("", "twocents-home")
+	os.Setenv("TWOCENTS_HOME", dir)
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
@@ -17,17 +17,17 @@ func TestMain(m *testing.M) {
 
 func TestUserAndRepoConfigLayering(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("SKILL_ISSUE_HOME", home)
+	t.Setenv("TWOCENTS_HOME", home)
 	os.WriteFile(filepath.Join(home, "config.json"), []byte(`{
 		"threshold": 0.8,
 		"advisors": {"watcher": {"url": "http://127.0.0.1:9000/mcp"}, "shared": {"command": "user-version"}}}`), 0o644)
 	root := t.TempDir()
-	os.MkdirAll(filepath.Join(root, ".skill-issue"), 0o755)
-	os.WriteFile(filepath.Join(root, ".skill-issue", "config.json"), []byte(`{
+	os.MkdirAll(filepath.Join(root, ".twocents"), 0o755)
+	os.WriteFile(filepath.Join(root, ".twocents", "config.json"), []byte(`{
 		"max_per_delivery": 2,
 		"advisors": {"shared": {"command": "repo-version"}, "local": {"command": "x"}}}`), 0o644)
 
-	approve(t, filepath.Join(root, ".skill-issue"))
+	approve(t, filepath.Join(root, ".twocents"))
 
 	cfg, err := LoadConfig(root)
 	if err != nil {
@@ -39,7 +39,7 @@ func TestUserAndRepoConfigLayering(t *testing.T) {
 	if len(cfg.Advisors) != 3 || cfg.Advisors["shared"].Command != "repo-version" {
 		t.Fatalf("advisors: %+v", cfg.Advisors)
 	}
-	repo := filepath.Join(root, ".skill-issue")
+	repo := filepath.Join(root, ".twocents")
 	want := map[string]string{"watcher": home, "shared": repo, "local": repo}
 	for k, v := range want {
 		if cfg.Origins[k] != v {

@@ -41,7 +41,7 @@ class Repo(Box):
         (self.home / "config.json").write_text(json.dumps(cfg))
 
     def scope(self, where, cfg):
-        self.write(f"{where}/.skill-issue/config.json", json.dumps(cfg))
+        self.write(f"{where}/.twocents/config.json", json.dumps(cfg))
         self.trust(where)
 
     def start(self):
@@ -90,10 +90,10 @@ def advisors(out):
     got = b.rules("services/billing")
     check("editing a config takes effect on the next edit", got == ["billing-team", "user-mine"], got)
 
-    b.write("services/billing/.skill-issue/config.json", "{ not json")
+    b.write("services/billing/.twocents/config.json", "{ not json")
     got = b.rules("services/billing"), b.rules("services/web")
     check("a broken package config falls back to the outer scopes", got == (["repo-team", "user-mine"],) * 2 and "bad config" in b.log(), got)
-    shutil.rmtree(b.repo / "services/billing/.skill-issue")
+    shutil.rmtree(b.repo / "services/billing/.twocents")
     (b.home / "config.json").unlink()  # older than the repo config
     got = b.rules("services/web")
     check("deleting a config takes effect on the next edit", "user-mine" not in got and "repo-team" in got, got)
@@ -119,8 +119,8 @@ def rules(out):
     b.user({"model": {"provider": "cli", "command": f"{sys.executable} {b.dir / 'model.py'}"}})
     (b.home / "rules").mkdir()
     (b.home / "rules/user.md").write_text("1. `r`: x\n")
-    b.write(".skill-issue/rules/repo.md", "1. `r`: x\n")
-    b.write("services/billing/.skill-issue/rules/billing.md", "1. `r`: x\n")
+    b.write(".twocents/rules/repo.md", "1. `r`: x\n")
+    b.write("services/billing/.twocents/rules/billing.md", "1. `r`: x\n")
     b.start()
     got = b.rules("services/billing"), b.rules("services/web")
     check("rule files layer the same way", got == (["billing/r", "repo/r", "user/r"], ["repo/r", "user/r"]), f"{got} {b.log()[-300:]}")
@@ -131,7 +131,7 @@ def shifts(out):
     b = Repo(out)
     b.scope(".", {"rules": {"enabled": False}, "advisors": {"pattern-shift": {"command": str(SHIFT)}}})
     for d, n in (("services/billing", "billing"), ("services/web", "web")):
-        b.write(f"{d}/.skill-issue/shifts/{n}.md", SHIFT_MD.format(name=n, old=f"old_{n}"))
+        b.write(f"{d}/.twocents/shifts/{n}.md", SHIFT_MD.format(name=n, old=f"old_{n}"))
         b.write(f"{d}/good.py", "new_call()\n")
     b.start()
     got = b.rules("services/billing"), b.rules("services/web"), b.rules(".")
@@ -142,14 +142,14 @@ def shifts(out):
 
 
 def no_git(out):
-    # Outside any git checkout, so root detection has to rely on .skill-issue/.
+    # Outside any git checkout, so root detection has to rely on .twocents/.
     b = Repo(tempfile.mkdtemp(prefix="v", dir="/tmp"), git=False)
     b.scope(".", {"rules": {"enabled": False}, "advisors": {"top": b.adv("top")}})
     b.scope("services/billing", {"advisors": {"in": b.adv("in")}})
     b.project = "services/billing"
     got = b.rules("services/billing", cwd="services/billing")
     root = list(b.status()["projects"])
-    check("without git, the topmost .skill-issue/ is the root", got == ["in", "top"] and root == [str(b.repo)], f"{got} {root}")
+    check("without git, the topmost .twocents/ is the root", got == ["in", "top"] and root == [str(b.repo)], f"{got} {root}")
     b.close()
     shutil.rmtree(b.dir.parent)
 

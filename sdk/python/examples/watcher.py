@@ -2,14 +2,14 @@
 
     python3 watcher.py --http 127.0.0.1:7600
 
-~/.skill-issue/config.json:
+~/.twocents/config.json:
     {"advisors": {"watcher": {"url": "http://127.0.0.1:7600/mcp", "share": ["prompt", "context"]}}}
 """
 import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from skill_issue_advisor import Advice, Advisor  # noqa: E402
+from twocents_advisor import Advice, Advisor  # noqa: E402
 
 advisor = Advisor("watcher", events=["task_started", "file_changed", "context_shared", "consult"])
 seen_projects: dict[str, int] = {}  # one process sees every repo and session
