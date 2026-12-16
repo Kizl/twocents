@@ -34,9 +34,10 @@ import (
 	"github.com/Kizl/twocents/internal/server"
 )
 
-var version = "0.3.0-dev.3"
+var version = "0.5.0"
 
 func main() {
+	core.Version = version
 	if len(os.Args) < 2 {
 		usage()
 	}

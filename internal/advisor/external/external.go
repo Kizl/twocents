@@ -100,8 +100,8 @@ func (a *Advisor) handshake(c caller) error {
 	ctx := context.Background()
 	if _, err := c.call(ctx, "initialize", map[string]any{
 		"protocolVersion": "2025-06-18",
-		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "twocents", "version": "0.2"},
+		"capabilities":    map[string]any{"experimental": map[string]any{"twocents": core.Capabilities}},
+		"clientInfo":      map[string]any{"name": "twocents", "version": core.Version},
 	}); err != nil {
 		return fmt.Errorf("initialize: %w", err)
 	}

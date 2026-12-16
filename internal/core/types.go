@@ -153,6 +153,13 @@ type Holder interface {
 // Push is something an advisor sent without being asked: advice for a session it has seen events from, or
 // whether it is still working on that session. Session "*" with Working false means the advisor stopped
 // (its process exited), so it is working on nothing.
+// Version is twocents's version, as advisors are told it when they connect.
+var Version = "dev"
+
+// Capabilities is what twocents tells advisors it supports when they connect, under capabilities.experimental.twocents:
+// advice and status (an advisor may speak unasked, and say it's working), and outcomes (finding_outcome events).
+var Capabilities = map[string]any{"advice": map[string]any{}, "status": map[string]any{}, "outcomes": map[string]any{}}
+
 type Push struct {
 	Session string
 	Advice  []Finding // File set by the advisor; Evidence quotes a line of it

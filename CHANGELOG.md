@@ -1,0 +1,32 @@
+# Changelog
+
+## 0.5.0 (2026-12-16)
+
+The first tagged release. Install it with `go install github.com/Kizl/twocents/cmd/twocents@v0.5.0`.
+
+**Advisors speak without being asked.** An advisor can keep working after a review and send advice when it's ready
+(`notifications/twocents/advice`), and say whether it's still working on a session (`notifications/twocents/status`),
+over stdio or HTTP.
+
+- It can speak only to sessions it has had events from, and its advice goes through the same checks as a reply.
+- The agent hears it with its next tool call or turn. It is never woken for it.
+- Stop waits for working advisors whose findings are required. Change that with `stop_waits_for` or `wait_at_stop`.
+  `max_unprompted_per_turn` caps an advisor; there's no limit by default.
+- `audit stats` has an `UNASKED` column.
+
+**Advisors hear what came of their findings.** An advisor that subscribes to `finding_outcome` is told when its
+finding is fixed, declined, edited around (`nearby`), ignored or reopened. The agent's reason for declining is
+included if you share `"context"` with that advisor.
+
+**Advisors know what twocents supports.** twocents sends its version, and `capabilities.experimental.twocents` lists
+`advice`, `status` and `outcomes`, when it connects. Advisors can do their work within the review under an older twocents.
+
+**SDKs.** Python 0.5.0: `say()`, `working()`, `can_say()`, `Event.outcome`. Go: `Speaker` (`Say`, `Working`),
+`FindingOutcome` and `Event.Outcome`.
+
+**Also in this release:**
+- In a repo, `twocents connect claude` writes plain `twocents` into `.claude/settings.json` and `.mcp.json` when it's
+  on PATH, so they can be committed.
+- The agent declines findings over MCP (`decline`), not with comments in the code.
+- Each advisor decides what's worth saying, and findings carry only what code acts on.
+- `twocents trust` is required before a repo's own config can run advisors or change settings.

@@ -44,7 +44,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Iterable
 
 __all__ = ["Advisor", "Advice", "Event", "AddedLine", "Outcome"]
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 TASK_STARTED = "task_started"
 TASK_CLARIFIED = "task_clarified"
@@ -129,6 +129,9 @@ class Advisor:
         self._send = None  # how say() reaches twocents, once serving
         self._streams: dict[str, queue.Queue] = {}  # HTTP: by Mcp-Session-Id
         self._route: dict[str, str] = {}  # HTTP: agent session -> the Mcp-Session-Id its events came from
+        self._http = False
+        self._host: dict = {}  # stdio: what twocents said it supports when it connected
+        self._hosts: dict[str, dict] = {}  # HTTP: the same, by Mcp-Session-Id
         self._lock = threading.Lock()
 
     def review(self, fn: Callable[[Event], Iterable]):
@@ -136,6 +139,13 @@ class Advisor:
         return fn
 
     # --- speaking without being asked ------------------------------------------
+
+    def can_say(self, session: str) -> bool:
+        """Whether the twocents that sent this session's events takes advice sent unasked. An older one drops it:
+        an advisor that would rather answer late than not at all can then do its work within the review."""
+        with self._lock:
+            caps = self._hosts.get(self._route.get(session, ""), {}) if self._http else self._host
+        return isinstance(((caps.get("experimental") or {}).get("twocents") or {}).get("advice"), dict)
 
     def say(self, session: str, *advice: Advice) -> bool:
         """Send advice to a session you have had events from, whenever it's ready. Returns whether it could be sent."""
@@ -177,6 +187,7 @@ class Advisor:
         mid, method, params = msg["id"], msg.get("method"), msg.get("params") or {}
         try:
             if method == "initialize":
+                self._host = params.get("capabilities") or {}
                 result = {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
                           "capabilities": {"tools": {}}, "serverInfo": {"name": self.name, "version": self.version}}
             elif method == "ping":
@@ -243,6 +254,7 @@ class Advisor:
 
     def serve_http(self, host: str = "127.0.0.1", port: int = 7600, path: str = "/mcp"):
         advisor = self
+        self._http = True
 
         def send(session, method, params):
             with advisor._lock:
@@ -326,7 +338,10 @@ class Advisor:
                 self.send_header("content-type", "application/json")
                 self.send_header("content-length", str(len(body)))
                 if msg.get("method") == "initialize":
-                    self.send_header("mcp-session-id", uuid.uuid4().hex)
+                    new = uuid.uuid4().hex
+                    with advisor._lock:
+                        advisor._hosts[new] = (msg.get("params") or {}).get("capabilities") or {}
+                    self.send_header("mcp-session-id", new)
                 self.end_headers()
                 self.wfile.write(body)
 
