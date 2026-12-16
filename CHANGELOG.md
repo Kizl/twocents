@@ -6,6 +6,10 @@
   `wait_for_advice_seconds`, default 120) and returns what they found. An advisor can ask the agent to use it, for
   example before it builds something that may already exist. twocents announces it as the `wait_for_advice` capability.
 - Python SDK: `supports(session, feature)`.
+- **Fixed:** with twocents connected both for the user and in a repo, Claude Code runs every hook twice. twocents now
+  answers the first copy and ignores the second, so prompts and edits aren't reviewed twice.
+- **Fixed:** notes the app adds to a prompt (`<system-reminder>` and the like) are no longer shown to advisors as part
+  of the request. A message relayed from another session reaches them without the wrapper.
 
 ## 0.5.0 (2026-12-16)
 

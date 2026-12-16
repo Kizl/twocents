@@ -104,8 +104,8 @@ func TestBackgroundNoticeIsNotATask(t *testing.T) {
 	for p := range a.prompts {
 		got = append(got, p)
 	}
-	if len(got) != 2 || got[0] != asked || got[1] != notice+"\nfix that" {
-		t.Fatalf("advisors saw %q", got)
+	if len(got) != 2 || got[0] != "what does this mean?" || got[1] != "fix that" {
+		t.Fatalf("advisors should see what the user typed, without the notice: %q", got)
 	}
 }
 
@@ -124,6 +124,35 @@ func TestNoticesFromTheDesktopApp(t *testing.T) {
 		if isNotice(p) {
 			t.Errorf("taken for a notice: %.60q", p)
 		}
+	}
+}
+
+func TestTaskTextLeavesOutWhatTheAppAdded(t *testing.T) {
+	for in, want := range map[string]string{
+		"<system-reminder>\nLinked sessions now: x\n</system-reminder>\nAdd rate limiting.": "Add rate limiting.",
+		"<cross-session-message from=\"local_1\" from-name=\"x\">\nWe also need a waiting room.\n</cross-session-message>\n\n" +
+			"This came from another Claude session — not typed by your user.": "We also need a waiting room.",
+		"plain request":                                  "plain request",
+		"<system-reminder>never closed":                  "<system-reminder>never closed",
+		"<system-reminders>are words</system-reminders>": "<system-reminders>are words</system-reminders>",
+	} {
+		if got := taskText(in); got != want {
+			t.Errorf("taskText(%.50q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestSecondCopyOfAHookCallIsIgnored(t *testing.T) {
+	s := &Server{}
+	body := []byte(`{"session_id":"s","prompt":"x"}`)
+	if s.duplicate("user-prompt-submit", body) {
+		t.Fatal("the first call is not a duplicate")
+	}
+	if !s.duplicate("user-prompt-submit", body) {
+		t.Fatal("the same call again is")
+	}
+	if s.duplicate("stop-rest", body) || s.duplicate("user-prompt-submit", []byte(`{"session_id":"s","prompt":"y"}`)) {
+		t.Fatal("another event, or other input, is not")
 	}
 }
 

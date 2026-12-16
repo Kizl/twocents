@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -46,6 +47,34 @@ type Server struct {
 	Engine *core.Engine
 	Log    *log.Logger
 	last   atomic.Int64
+
+	seenMu sync.Mutex
+	seen   map[string]time.Time // hook calls answered lately, by event and input
+}
+
+// sameCallWindow is how long a second, identical hook call counts as a duplicate. When twocents is connected both
+// for the user and in a repo, Claude Code runs both copies of each hook with the same input at the same moment.
+const sameCallWindow = 5 * time.Second
+
+// duplicate reports whether this hook call was already made, and remembers it if not.
+func (s *Server) duplicate(event string, payload []byte) bool {
+	h := sha256.Sum256(append([]byte(event+"\x00"), payload...))
+	key, now := string(h[:]), time.Now()
+	s.seenMu.Lock()
+	defer s.seenMu.Unlock()
+	if s.seen == nil {
+		s.seen = map[string]time.Time{}
+	}
+	for k, t := range s.seen {
+		if now.Sub(t) > sameCallWindow {
+			delete(s.seen, k)
+		}
+	}
+	if _, ok := s.seen[key]; ok {
+		return true
+	}
+	s.seen[key] = now
+	return false
 }
 
 // claudePayload is the subset of Claude Code's hook input we use.
@@ -131,6 +160,11 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 		dir = p.Cwd
 	}
 	root := core.ResolveRoot(dir)
+	if s.duplicate(r.PathValue("event"), req.Payload) {
+		w.Header().Set("content-type", "application/json")
+		json.NewEncoder(w).Encode(HookResponse{}) // the first copy of this call answers for both
+		return
+	}
 
 	var text, notice string
 	switch r.PathValue("event") {
@@ -177,7 +211,7 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 			resp.Stdout = s.Engine.Deliver(root, p.SessionID)
 		} else {
 			s.Engine.Baseline(root, p.SessionID)
-			resp.Stdout = s.Engine.TaskStarted(root, p.Cwd, p.SessionID, p.Prompt)
+			resp.Stdout = s.Engine.TaskStarted(root, p.Cwd, p.SessionID, taskText(p.Prompt))
 			if notice := s.Engine.TrustNotice(root, p.SessionID); notice != "" {
 				out := map[string]any{"systemMessage": notice} // shown to the user, not the agent
 				if resp.Stdout != "" {
@@ -218,23 +252,40 @@ var noticeTags = []string{"task-notification", "system-reminder", "side-sessions
 // isNotice reports whether a prompt holds nothing but those blocks. Such a prompt
 // is not a task: advisors shouldn't review it, and it doesn't renew the wake limit.
 func isNotice(prompt string) bool {
-	rest := strings.TrimSpace(prompt)
-	if rest == "" {
-		return false
+	return strings.TrimSpace(prompt) != "" && taskText(prompt) == ""
+}
+
+// taskText is what a person asked in a prompt, without the blocks the harness adds to it. A message relayed from
+// another session can be the task itself (a session started by another gets its work that way), so its words are
+// kept, without the wrapper and the harness's note after it.
+func taskText(prompt string) string {
+	s := prompt
+	for _, tag := range noticeTags {
+		s = cutBlocks(s, tag)
 	}
-next:
-	for rest != "" {
-		for _, tag := range noticeTags {
-			if after, ok := strings.CutPrefix(rest, "<"+tag+">"); ok {
-				if _, after, ok = strings.Cut(after, "</"+tag+">"); ok {
-					rest = strings.TrimSpace(after)
-					continue next
-				}
+	if i := strings.Index(s, "<cross-session-message"); i >= 0 {
+		if j := strings.Index(s[i:], ">"); j >= 0 {
+			if body, _, ok := strings.Cut(s[i+j+1:], "</cross-session-message>"); ok {
+				s = s[:i] + body
 			}
 		}
-		return false
 	}
-	return true
+	return strings.TrimSpace(s)
+}
+
+// cutBlocks removes every complete <tag>...</tag> block (with or without attributes) from s.
+func cutBlocks(s, tag string) string {
+	for {
+		i := strings.Index(s, "<"+tag)
+		if i < 0 || len(s) <= i+len(tag)+1 || (s[i+len(tag)+1] != '>' && s[i+len(tag)+1] != ' ') {
+			return s
+		}
+		j := strings.Index(s[i:], "</"+tag+">")
+		if j < 0 {
+			return s
+		}
+		s = s[:i] + s[i+j+len(tag)+3:]
+	}
 }
 
 // stopKey pairs the two Stop hooks, which the harness starts at the same time
