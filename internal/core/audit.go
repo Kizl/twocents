@@ -25,8 +25,8 @@ func (e *Engine) auditEvent(p *project, ev Event, targets []Advisor) {
 
 func (e *Engine) auditFinding(p *project, ev Event, f *Finding, decision string) {
 	e.Audit.Write(audit.Record{Type: audit.TFinding, Project: p.root, Session: ev.Session, Event: ev.ID, Finding: f.AuditID,
-		Kind: f.Kind, Advisor: f.Advisor, Rule: f.Rule, File: f.File, Line: f.Line, Evidence: f.Evidence, Ref: f.Ref,
-		Message: f.Message, Fix: f.Fix, Confidence: f.Confidence, Enforcement: f.Enforcement, Decision: decision})
+		Kind: f.Kind, Advisor: f.Advisor, Rule: f.Rule, File: f.File, Line: f.Line, Evidence: f.Evidence,
+		Message: f.Text, Enforcement: f.Enforcement, Decision: decision})
 }
 
 func (e *Engine) auditDelivery(p *project, s *session, via, text string, items []*Finding) {
@@ -57,7 +57,7 @@ func (e *Engine) auditOutcomeText(p *project, s *session, f *Finding, outcome, e
 // It only records: a finding's state still changes at Stop.
 func (e *Engine) auditEdit(p *project, s *session, ev Event) {
 	for _, f := range s.findings {
-		if f.State != StateDelivered || f.Kind != KindViolation || f.File != ev.File {
+		if f.State != StateDelivered || f.Kind != KindIssue || f.File != ev.File {
 			continue
 		}
 		switch status(p.root, f) {

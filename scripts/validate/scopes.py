@@ -142,7 +142,7 @@ def shifts(out):
         b.write(f"{d}/good.py", "new_call()\n")
     b.start()
     got = b.rules("services/billing"), b.rules("services/web"), b.rules(".")
-    refs = {f["rule"]: f["ref"] for f in b.findings()}
+    refs = {f["rule"]: next(w.strip(".()") for w in f["text"].split() if w.strip(".()").endswith("good.py")) for f in b.findings()}
     check("a package's shift, its paths and its canonical file are relative to the package",
           got == (["billing"], ["web"], []) and refs == {d: f"services/{d}/good.py" for d in ("billing", "web")}, f"{got} {refs}")
     b.close()

@@ -168,15 +168,21 @@ or the pinned packages change. Advisors you add yourself with `twocents add` are
 
 ## Advice an agent can receive
 
-| Kind | Points to | When |
-|---|---|---|
-| `violation` | a line in the file, quoted exactly; for a required one, a line the agent just added | next tool call; required ones are raised again at Stop |
-| `suggestion` | a file, e.g. a canonical example, or an https link | before coding (task start) or the next tool call |
-| `context` | a file or an https link | lowest priority in the attention budget |
-| `guidance` | the task itself: there may be no file yet, so it should say what to do | when a task starts, or the user answers a question about it |
-| `answer` | anything that helps | when the agent asks with `consult` |
+An advisor sends very little: a `rule` name and its `text`, said in its own words (what is wrong,
+what to do, where to look). If the advice is about one line, it also sends that line, quoted
+exactly, as `evidence`, and can mark it `required`.
 
-twocents doesn't check that a file or link is real. That is the advisor's job.
+Twocents works out the rest:
+
+| It is | When | What twocents does |
+|---|---|---|
+| an **issue** | it quotes a line of the edited file | watches the line: fixed, declined, or still there. A `required` issue is raised again at Stop, but only if the line was added by this edit |
+| a **note** | anything else: a task is starting, a pointer to a canonical example, a migration in progress | delivered once, after issues |
+| an **answer** | a note sent in reply to `consult` | returned as the tool result |
+
+Twocents only gives structure to what code acts on, or what you count in the audit. Everything
+else is text for the agent to read, and checking that a file or link mentioned in it is real is
+the advisor's job.
 
 ## Adding advisors
 
@@ -302,8 +308,8 @@ advisor = Advisor("my-watcher", events=["task_started", "file_changed", "consult
 @advisor.review
 def review(event):
     if event.type == "consult":
-        return [Advice.answer("team", message="...")]
-    return [Advice.violation("no-todo", evidence=l.text, message="TODO in new code")
+        return [Advice.note("team", "...")]
+    return [Advice.issue("no-todo", evidence=l.text, text="TODO in new code. Resolve it, or link a ticket.")
             for l in event.added if "TODO" in l.text]
 
 advisor.run()   # stdio; or advisor.run(http=("127.0.0.1", 7600))

@@ -68,16 +68,13 @@ type Record struct {
 	Calls   []Call `json:"calls,omitempty"`
 
 	// finding
-	Finding     string  `json:"finding,omitempty"` // finding id
-	Rule        string  `json:"rule,omitempty"`
-	Line        int     `json:"line,omitempty"`
-	Evidence    string  `json:"evidence,omitempty"`
-	Ref         string  `json:"ref,omitempty"`
-	Message     string  `json:"message,omitempty"`
-	Fix         string  `json:"fix,omitempty"`
-	Confidence  float64 `json:"confidence,omitempty"`
-	Enforcement string  `json:"enforcement,omitempty"`
-	Decision    string  `json:"decision,omitempty"`
+	Finding     string `json:"finding,omitempty"` // finding id
+	Rule        string `json:"rule,omitempty"`
+	Line        int    `json:"line,omitempty"`
+	Evidence    string `json:"evidence,omitempty"`
+	Message     string `json:"message,omitempty"` // the finding's text
+	Enforcement string `json:"enforcement,omitempty"`
+	Decision    string `json:"decision,omitempty"`
 
 	// delivery
 	Via      string   `json:"via,omitempty"` // tool | stop | wake | prompt | consult; on an edit, shell if a command made it

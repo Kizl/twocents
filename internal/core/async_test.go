@@ -25,7 +25,7 @@ func (g *gateAdvisor) Review(ctx context.Context, ev Event) ([]Finding, error) {
 		enf = Required
 	}
 	mk := func(rule string) []Finding {
-		return []Finding{{Rule: rule, Evidence: ev.Added[0].Text, Message: "m", Confidence: 0.9, Enforcement: enf}}
+		return []Finding{{Rule: rule, Evidence: ev.Added[0].Text, Text: "m", Enforcement: enf}}
 	}
 	Report(ctx, mk("early"))
 	<-g.gate

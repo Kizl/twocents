@@ -158,12 +158,12 @@ func listValue(v string) []string {
 }
 
 // Check runs one rule file against an edit.
-func (a *Advisor) Check(ctx context.Context, r Rule, ev core.Event) ([]core.Finding, error) {
+func (a *Advisor) Check(ctx context.Context, r Rule, ev core.Event) ([]Claim, error) {
 	start := time.Now()
 	rep, err := a.model.Complete(ctx, model.Request{Advisor: "rules/" + r.Name, Prompt: Prompt(r, ev), Model: r.Model})
 	c := audit.Call{Rule: r.Name, RuleText: r.Text, Response: rep.Text, Millis: time.Since(start).Milliseconds(),
 		Model: rep.Model, InTokens: rep.InTokens, OutTokens: rep.OutTokens, CostUSD: rep.CostUSD}
-	var found []core.Finding
+	var found []Claim
 	if err == nil {
 		found, err = Parse(rep.Text)
 	}
@@ -242,12 +242,12 @@ func (a *Advisor) Review(ctx context.Context, ev core.Event) ([]core.Finding, er
 				errs = append(errs, fmt.Sprintf("%s: %v", r.Name, err))
 				return
 			}
-			found = Keep(found, ev, a.cfg.Rules.Threshold)
-			for i := range found {
-				found[i].Enforcement = a.enforcement(r)
+			kept := Keep(found, ev, a.cfg.Rules.Threshold)
+			for i := range kept {
+				kept[i].Enforcement = a.enforcement(r)
 			}
-			if !core.Report(ctx, found) {
-				out = append(out, found...)
+			if !core.Report(ctx, kept) {
+				out = append(out, kept...)
 			}
 		}(r)
 	}
@@ -282,44 +282,48 @@ func Prompt(r Rule, ev core.Event) string {
 	return fmt.Sprintf(promptTemplate, r.Name, r.Body, ev.File, ev.Diff)
 }
 
-// Parse extracts findings from a model response, tolerating prose around the array.
-//
-// Keep is what a rule check passes on: findings the model is sure enough of, quoting a line the edit added.
+// Claim is one violation as the model reported it. Confidence and the fix stay inside this advisor: it decides
+// what to pass on, and says the fix in the finding's text.
+type Claim struct {
+	Rule       string  `json:"rule"`
+	Evidence   string  `json:"evidence"`
+	Message    string  `json:"message"`
+	Fix        string  `json:"fix"`
+	Confidence float64 `json:"confidence"`
+}
+
+// Keep is what a rule check passes on: claims the model is sure enough of, quoting a line the edit added.
 // The model's raw reply stays in the audit, so what it dropped can still be seen.
-func Keep(found []core.Finding, ev core.Event, threshold float64) []core.Finding {
+func Keep(found []Claim, ev core.Event, threshold float64) []core.Finding {
 	var out []core.Finding
-	for _, f := range found {
-		if line, ok := core.QuotedLine(ev.Added, f.Evidence); ok && f.Confidence >= threshold {
-			f.Evidence = strings.TrimSpace(line.Text)
-			out = append(out, f)
+	for _, c := range found {
+		if line, ok := core.QuotedLine(ev.Added, c.Evidence); ok && c.Confidence >= threshold {
+			text := c.Message
+			if c.Fix != "" {
+				text += "\nfix: " + strings.TrimSpace(c.Fix)
+			}
+			out = append(out, core.Finding{Rule: c.Rule, Evidence: strings.TrimSpace(line.Text), Text: text})
 		}
 	}
 	return out
 }
 
+// Parse extracts claims from a model response, tolerating prose around the array.
 // A reply it can't read is an error: it must not look like a clean review.
-func Parse(resp string) ([]core.Finding, error) {
+func Parse(resp string) ([]Claim, error) {
 	i, j := strings.Index(resp, "["), strings.LastIndex(resp, "]")
 	if i < 0 || j < i {
 		return nil, fmt.Errorf("unreadable reply: no JSON array in %.200q", resp)
 	}
-	var raw []struct {
-		Rule       string  `json:"rule"`
-		Evidence   string  `json:"evidence"`
-		Message    string  `json:"message"`
-		Fix        string  `json:"fix"`
-		Confidence float64 `json:"confidence"`
-	}
+	var raw []Claim
 	if err := json.Unmarshal([]byte(escapeTabs(resp[i:j+1])), &raw); err != nil {
 		return nil, fmt.Errorf("unreadable reply: %w in %.200q", err, resp)
 	}
-	var out []core.Finding
+	var out []Claim
 	for _, r := range raw {
-		if r.Rule == "" || strings.TrimSpace(r.Evidence) == "" {
-			continue
+		if r.Rule != "" && strings.TrimSpace(r.Evidence) != "" {
+			out = append(out, r)
 		}
-		out = append(out, core.Finding{Rule: r.Rule, Evidence: r.Evidence, Message: r.Message,
-			Fix: r.Fix, Confidence: r.Confidence})
 	}
 	return out, nil
 }

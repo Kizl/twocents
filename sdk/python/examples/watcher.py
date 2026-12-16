@@ -19,12 +19,12 @@ seen_projects: dict[str, int] = {}  # one process sees every repo and session
 def review(event):
     seen_projects[event.project] = seen_projects.get(event.project, 0) + 1
     if event.type == "file_changed":
-        return [Advice.violation("no-todo", evidence=l.text, message="TODO left in new code",
-                                 fix="resolve it, or open a ticket and reference it")
+        return [Advice.issue("no-todo", evidence=l.text,
+                             text="TODO left in new code. Resolve it, or open a ticket and reference it.")
                 for l in event.added if "TODO" in l.text]
     if event.type == "consult":
-        return [Advice.answer("watcher", message=f"I've seen {len(seen_projects)} project(s) this run; "
-                              f"this one has sent {seen_projects[event.project]} event(s). No objections.")]
+        return [Advice.note("watcher", f"I've seen {len(seen_projects)} project(s) this run; "
+                            f"this one has sent {seen_projects[event.project]} event(s). No objections.")]
     return []
 
 

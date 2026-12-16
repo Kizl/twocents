@@ -71,7 +71,7 @@ def suite(out, http):
         first = rules_in(after("g.py", "".join(f"g{i} = 1  # EMIT adv\n" for i in range(6))
                                + "h1 = 1  # EMIT req\nh2 = 1  # EMIT req\n", "bud"))
         second = rules_in(b.tool("bud")[0])
-        c("budget: 8 findings arrive as 5 then 3, required first despite lower confidence",
+        c("budget: 8 findings arrive as 5 then 3, required first",
           first == ["req", "req", "adv", "adv", "adv"] and second == ["adv"] * 3, f"{first} {second}")
 
         after("i.py", "i = 1  # EMIT req\nj = 1  # EMIT adv\n", "stop")

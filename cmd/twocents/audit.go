@@ -279,15 +279,12 @@ func findStory(all []*audit.Story, id string) *audit.Story {
 func show(dir string, recs []audit.Record, labels []audit.Label, id string) {
 	if s := findStory(audit.Stories(recs, labels), id); s != nil {
 		f := s.Finding
-		fmt.Printf("FINDING %s  %s\n  rule:       %s (%s, confidence %.2f)\n  where:      %s\n  session:    %s\n  project:    %s\n",
-			f.Finding, f.Time.Local().Format(time.DateTime), f.Rule, dash(f.Enforcement), f.Confidence, place(f), f.Session, f.Project)
+		fmt.Printf("FINDING %s  %s\n  rule:       %s (%s %s)\n  where:      %s\n  session:    %s\n  project:    %s\n",
+			f.Finding, f.Time.Local().Format(time.DateTime), f.Rule, dash(f.Enforcement), dash(f.Kind), place(f), f.Session, f.Project)
 		if f.Evidence != "" {
 			fmt.Printf("  line:       %s\n", f.Evidence)
 		}
-		fmt.Printf("  message:    %s\n", f.Message)
-		if f.Fix != "" {
-			fmt.Printf("  suggested:  %s\n", f.Fix)
-		}
+		fmt.Printf("  said:\n%s", indent(f.Message))
 		fmt.Printf("  outcome:    %s\n", s.Outcome())
 		if s.Label != nil {
 			fmt.Printf("  you said:   %s %s\n", s.Label.Verdict, s.Label.Note)
@@ -446,7 +443,7 @@ func evalCmd(args []string) {
 					return
 				}
 				// The same filters the rules advisor applies before passing a finding on.
-				flagged, added := map[string]core.Finding{}, addedLines(c.Diff)
+				flagged, added := map[string]rules.Claim{}, addedLines(c.Diff)
 				said := "nothing"
 				for _, f := range found {
 					line, ok := core.QuotedLine(added, f.Evidence)
@@ -600,7 +597,7 @@ func place(f audit.Record) string {
 	if f.File != "" && f.Line > 0 {
 		return fmt.Sprintf("%s:%d", f.File, f.Line)
 	}
-	return f.File + f.Ref
+	return f.File
 }
 
 func viaText(via string) string {

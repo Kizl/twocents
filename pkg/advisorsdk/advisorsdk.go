@@ -39,18 +39,9 @@ const (
 	// ContextShared: Context is what the driving agent chose to tell advisors.
 	// Only sent if the user shares "context" with this advisor.
 	ContextShared = "context_shared"
-	// Consult: Question is what the driving agent asked; reply with Answer advice.
+	// Consult: Question is what the driving agent asked; any advice you return is your answer.
 	// Only sent if the user shares "context" with this advisor.
 	Consult = "consult"
-)
-
-// Advice kinds.
-const (
-	Violation  = "violation"  // Evidence must be an added line, copied exactly
-	Suggestion = "suggestion" // Ref must be a repo-relative file that exists, or an https link
-	Context    = "context"    // Ref must be a repo-relative file that exists, or an https link
-	Guidance   = "guidance"   // how to approach a task; no Ref, but Fix must say what to do
-	Answer     = "answer"     // reply to a Consult; Ref optional
 )
 
 // Event is what twocents sends to an advisor.
@@ -72,16 +63,14 @@ type AddedLine struct {
 	Text string `json:"text"`
 }
 
-// Advice is one thing an advisor wants the principal agent to know.
+// Advice is one thing an advisor wants the principal agent to know. Say it in Text, in your own words: what is
+// wrong, what to do, where to look. Advice that quotes a line of the edited file in Evidence is an issue about
+// that line, and twocents watches whether it is fixed. Anything else is a note.
 type Advice struct {
-	Kind        string  `json:"kind"`
-	Rule        string  `json:"rule"`
-	Evidence    string  `json:"evidence,omitempty"`
-	Ref         string  `json:"ref,omitempty"`
-	Message     string  `json:"message"`
-	Fix         string  `json:"fix,omitempty"`
-	Confidence  float64 `json:"confidence"`
-	Enforcement string  `json:"enforcement,omitempty"` // "required" or "advisory" (violations only)
+	Rule        string `json:"rule"`
+	Text        string `json:"text"`
+	Evidence    string `json:"evidence,omitempty"`    // an added line, copied exactly
+	Enforcement string `json:"enforcement,omitempty"` // "required" keeps the agent from stopping until it is fixed or declined
 }
 
 // Advisor describes an advisor and its review function.

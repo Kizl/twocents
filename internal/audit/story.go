@@ -155,7 +155,7 @@ func stats(recs []Record, labels []Label, byAdvisor bool) map[string]*RuleStats 
 		case Ignored:
 			s.Ignored++
 		default:
-			if st.Finding.Kind == "violation" {
+			if k := st.Finding.Kind; k == "issue" || k == "violation" { // logs written before kinds were inferred
 				s.Open++
 			} else {
 				s.Unchecked++

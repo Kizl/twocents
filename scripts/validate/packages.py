@@ -18,7 +18,7 @@ tag = sys.argv[sys.argv.index("--tag") + 1] if "--tag" in sys.argv else "NO-ARGS
 a = Advisor("pkg", events={events!r})
 @a.review
 def review(ev):
-    return [Advice.violation("{version}-" + tag, evidence=l.text, message="m") for l in ev.added]
+    return [Advice.issue("{version}-" + tag, evidence=l.text, text="m") for l in ev.added]
 def main():
     a.run()
 if __name__ == "__main__":

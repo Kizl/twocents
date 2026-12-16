@@ -9,8 +9,8 @@
         if event.type == "file_changed":
             for line in event.added:
                 if "TODO" in line.text:
-                    return [Advice.violation("no-todo", evidence=line.text,
-                                             message="TODO left in new code")]
+                    return [Advice.issue("no-todo", evidence=line.text,
+                                         text="TODO left in new code")]
         return []
 
     if __name__ == "__main__":
@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Iterable
 
 __all__ = ["Advisor", "Advice", "Event", "AddedLine"]
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 TASK_STARTED = "task_started"
 TASK_CLARIFIED = "task_clarified"
@@ -71,36 +71,23 @@ class Event:
 
 @dataclass
 class Advice:
-    kind: str                 # violation | suggestion | context | guidance | answer
+    """Something to tell the driving agent, in your own words: what is wrong, what to do, where to look.
+
+    Quote a line of the edited file in `evidence` and it is an issue about that line: twocents watches whether it
+    is fixed, and `enforcement="required"` keeps the agent from stopping until it is fixed or declined. Without
+    `evidence` it is a note, delivered once. A note returned for a `consult` event is your answer."""
     rule: str
-    message: str
-    evidence: str = ""        # violation: an added line, copied exactly
-    ref: str = ""             # suggestion/context: a repo-relative file that exists, or an https link
-    fix: str = ""
-    confidence: float = 0.9
-    enforcement: str = ""     # "required" or "advisory" (violations only)
+    text: str
+    evidence: str = ""
+    enforcement: str = ""
 
     @classmethod
-    def violation(cls, rule, *, evidence, message, fix="", confidence=0.9, enforcement=""):
-        return cls("violation", rule, message, evidence=evidence, fix=fix, confidence=confidence, enforcement=enforcement)
+    def issue(cls, rule, *, evidence, text, enforcement=""):
+        return cls(rule, text, evidence=evidence, enforcement=enforcement)
 
     @classmethod
-    def suggestion(cls, rule, *, ref, message, fix="", confidence=0.9):
-        return cls("suggestion", rule, message, ref=ref, fix=fix, confidence=confidence)
-
-    @classmethod
-    def context(cls, rule, *, ref, message, confidence=0.9):
-        return cls("context", rule, message, ref=ref, confidence=confidence)
-
-    @classmethod
-    def guidance(cls, rule, *, message, fix, confidence=0.9):
-        """How to approach a task, when there is no file to point to yet. `fix` must say what to do."""
-        return cls("guidance", rule, message, fix=fix, confidence=confidence)
-
-    @classmethod
-    def answer(cls, rule, *, message, ref="", confidence=0.9):
-        """A reply to the driving agent's `consult` question."""
-        return cls("answer", rule, message, ref=ref, confidence=confidence)
+    def note(cls, rule, text):
+        return cls(rule, text)
 
     def to_dict(self) -> dict:
         return {k: v for k, v in self.__dict__.items() if v not in ("", None)}

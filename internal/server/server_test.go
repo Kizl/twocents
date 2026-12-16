@@ -21,8 +21,7 @@ type answerAdvisor struct{}
 func (answerAdvisor) Name() string     { return "team" }
 func (answerAdvisor) Events() []string { return []string{core.EventConsult} }
 func (answerAdvisor) Review(_ context.Context, ev core.Event) ([]core.Finding, error) {
-	return []core.Finding{{Kind: core.KindAnswer, Rule: "conventions", Message: "answer to " + ev.Question,
-		Ref: "canonical.py", Confidence: 0.9}}, nil
+	return []core.Finding{{Rule: "conventions", Text: "answer to " + ev.Question + "\nsee: canonical.py"}}, nil
 }
 
 // A session resumed with --continue: Claude Code's hooks report the original

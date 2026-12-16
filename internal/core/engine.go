@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -605,35 +604,26 @@ func (e *Engine) run(p *project, sc *scopeSet, s *session, a Advisor, ev Event) 
 }
 
 // accept filters findings from a review and queues the ones worth telling the agent.
-// isWebRef reports whether advice points outside the repo. twocents never
-// opens the link: checking that it's real is the advisor's job.
-func isWebRef(ref string) bool {
-	u, err := url.Parse(ref)
-	return err == nil && u.Scheme == "https" && u.Host != "" && u.User == nil && !strings.ContainsAny(ref, " \t\r\n")
-}
-
 func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Event, found []Finding) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, f := range found {
-		if f.Kind == "" {
-			f.Kind = KindViolation
-		}
 		f.Advisor, f.File = a.Name(), ev.File
-		f.Evidence = strings.TrimSpace(f.Evidence)
-		f.Ref = strings.TrimSpace(f.Ref)
-		web := isWebRef(f.Ref)
-		if !web {
-			f.Ref = filepath.ToSlash(strings.TrimPrefix(f.Ref, "./"))
-		}
+		f.Evidence, f.Text = strings.TrimSpace(f.Evidence), strings.TrimSpace(f.Text)
 		drop := func(reason string) {
 			e.auditFinding(p, ev, &f, reason)
+		}
+		if f.Text == "" {
+			drop("no text")
+			e.logger.Printf("filtered %s/%s: it says nothing", a.Name(), f.Rule)
+			continue
 		}
 		// What is worth saying is the advisor's call, and users keep the advisors that call it well. These checks
 		// are only the ones that need what twocents alone knows, or that keep a required finding from holding the
 		// agent for nothing.
-		switch f.Kind {
-		case KindViolation:
+		switch {
+		case f.Evidence != "" && ev.File != "":
+			f.Kind = KindIssue
 			if line, ok := QuotedLine(ev.Added, f.Evidence); ok && ev.Type == EventFileChanged {
 				f.Evidence, f.Line = strings.TrimSpace(line.Text), line.Line
 			} else if f.Enforcement == Required {
@@ -644,12 +634,14 @@ func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Even
 			if f.Enforcement != Required {
 				f.Enforcement = Advisory
 			}
-		case KindSuggestion, KindContext, KindGuidance, KindAnswer:
-			f.Enforcement, f.Line = Advisory, 0
 		default:
-			drop("unknown kind")
-			e.logger.Printf("filtered %s/%s: unknown kind %q", a.Name(), f.Rule, f.Kind)
-			continue
+			if f.Enforcement == Required {
+				e.logger.Printf("%s/%s: required, but it doesn't quote a line; passed on as a note", a.Name(), f.Rule)
+			}
+			f.Kind, f.Evidence, f.Enforcement, f.Line = KindNote, "", Advisory, 0
+			if ev.Type == EventConsult {
+				f.Kind = KindAnswer
+			}
 		}
 		f.ID = findingID(f)
 		if prev, seen := s.findings[f.ID]; seen && prev.State != StateResolved && prev.State != StateStale {
@@ -660,7 +652,7 @@ func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Even
 		e.auditFinding(p, ev, &f, audit.Kept)
 		ff := f
 		s.findings[f.ID] = &ff
-		e.logger.Printf("ADVICE %s %s/%s %s", f.Kind, f.Advisor, f.Rule, firstNonEmpty(f.Ref, fmt.Sprintf("%s:%d", f.File, f.Line)))
+		e.logger.Printf("ADVICE %s %s/%s %s:%d", f.Kind, f.Advisor, f.Rule, f.File, f.Line)
 	}
 }
 
@@ -691,19 +683,10 @@ func QuotedLine(added []AddedLine, quote string) (AddedLine, bool) {
 
 const minPartialQuote = 6
 
-func firstNonEmpty(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
-}
-
 func findingID(f Finding) string {
 	key := f.Advisor + "|" + f.Rule + "|" + f.File + "|" + f.Evidence
-	if f.Kind == KindAnswer {
-		key = f.Kind + "|" + f.Advisor + "|" + f.Rule + "|" + f.Message
-	} else if f.Kind != KindViolation {
-		key = f.Kind + "|" + f.Advisor + "|" + f.Rule + "|" + f.Ref // once per session
+	if f.Kind != KindIssue {
+		key = f.Kind + "|" + f.Advisor + "|" + f.Rule + "|" + f.Text
 	}
 	h := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(h[:8])
@@ -719,7 +702,7 @@ func gitShow(root, rev, rel string) string {
 
 // status re-checks a finding against the file as it is now.
 func status(root string, f *Finding) string {
-	if f.Kind != KindViolation || f.Evidence == "" {
+	if f.Kind != KindIssue || f.Evidence == "" {
 		return "open" // nothing to look for: it stays until delivered once
 	}
 	b, err := os.ReadFile(filepath.Join(root, f.File))
@@ -781,26 +764,20 @@ func (e *Engine) collectPending(p *project, s *session) []*Finding {
 		if ri, rj := rank(items[i]), rank(items[j]); ri != rj {
 			return ri < rj
 		}
-		if items[i].Confidence != items[j].Confidence {
-			return items[i].Confidence > items[j].Confidence
-		}
 		return items[i].Created.Before(items[j].Created)
 	})
 	return items
 }
 
-// rank orders advice for the attention budget: required violations, other
-// violations, suggestions, then context.
+// rank orders advice for the attention budget: required issues, other issues, then notes.
 func rank(f *Finding) int {
 	switch {
-	case f.Kind == KindViolation && f.Enforcement == Required:
+	case f.Kind == KindIssue && f.Enforcement == Required:
 		return 0
-	case f.Kind == KindViolation:
+	case f.Kind == KindIssue:
 		return 1
-	case f.Kind == KindSuggestion || f.Kind == KindGuidance:
-		return 2
 	}
-	return 3
+	return 2
 }
 
 // Stop runs when the agent tries to finish its turn. It waits for in-flight
@@ -888,7 +865,7 @@ func (e *Engine) stop(root, sessionID string, stopActive bool, key string, runni
 	pending := e.collectPending(p, s)
 	var unresolved []*Finding
 	for _, f := range s.findings {
-		if f.State != StateDelivered || f.Kind != KindViolation {
+		if f.State != StateDelivered || f.Kind != KindIssue {
 			continue
 		}
 		switch status(p.root, f) {
@@ -917,14 +894,15 @@ func (e *Engine) stop(root, sessionID string, stopActive bool, key string, runni
 	return text
 }
 
-const toolHint = "\n(If you have twocents's MCP tools: `share_context` tells advisors your intent; `consult` asks them a question.)\n"
+const toolHint = "\n(If you have twocents's MCP tools: `share_context` tells advisors your intent; `consult` asks them a question; " +
+	"`decline` turns down a finding.)\n"
 
 // Format renders advice as self-describing steering text, so the agent needs no
 // prior instructions (no AGENTS.md edits) to understand or answer it.
 func Format(fresh, unresolved []*Finding) string {
 	var issues, notes []*Finding
 	for _, f := range fresh {
-		if f.Kind == KindViolation {
+		if f.Kind == KindIssue {
 			issues = append(issues, f)
 		} else {
 			notes = append(notes, f)
@@ -961,13 +939,7 @@ func Format(fresh, unresolved []*Finding) string {
 				"Take them into account; they are not errors, and you decide what to do with them.\n", len(notes))
 		}
 		for _, f := range notes {
-			fmt.Fprintf(&sb, "\n- [%s/%s] %s\n", f.Advisor, f.Rule, f.Message)
-			if f.Ref != "" {
-				fmt.Fprintf(&sb, "    see: %s\n", f.Ref)
-			}
-			if f.Fix != "" {
-				fmt.Fprintf(&sb, "    do: %s\n", f.Fix)
-			}
+			fmt.Fprintf(&sb, "\n- [%s/%s] %s\n", f.Advisor, f.Rule, indentRest(f.Text))
 		}
 	}
 	if sb.Len() > 0 {
@@ -981,15 +953,17 @@ func writeIssue(sb *strings.Builder, f *Finding, note string) {
 	if f.Line > 0 {
 		loc = fmt.Sprintf("%s:%d", f.File, f.Line)
 	}
-	fmt.Fprintf(sb, "\n- [%s/%s]%s %s: %s\n    offending: %s\n", f.Advisor, f.Rule, note, loc, f.Message, f.Evidence)
-	defer fmt.Fprintf(sb, "    id: %s\n", f.ID)
-	if f.Fix != "" {
-		fmt.Fprintf(sb, "    fix: %s\n", f.Fix)
+	// The advisor's first line, then the line it is about, then whatever else it said.
+	first, rest, _ := strings.Cut(strings.TrimSpace(f.Text), "\n")
+	fmt.Fprintf(sb, "\n- [%s/%s]%s %s: %s\n    offending: %s\n", f.Advisor, f.Rule, note, loc, first, f.Evidence)
+	if rest = strings.TrimSpace(rest); rest != "" {
+		fmt.Fprintf(sb, "    %s\n", indentRest(rest))
 	}
-	if f.Ref != "" {
-		fmt.Fprintf(sb, "    see: %s\n", f.Ref)
-	}
+	fmt.Fprintf(sb, "    id: %s\n", f.ID)
 }
+
+// indentRest keeps an advisor's later lines under its bullet.
+func indentRest(s string) string { return strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n    ") }
 
 // Snapshot returns all findings for a project, for status/debugging.
 func (e *Engine) Snapshot() map[string]map[string][]Finding {

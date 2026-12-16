@@ -225,8 +225,7 @@ func (a *Advisor) Review(ctx context.Context, ev core.Event) ([]core.Finding, er
 		if a.cfg.Enforcement != "" {
 			enf = a.cfg.Enforcement // the user's setting wins over the advisor's
 		}
-		out = append(out, core.Finding{Kind: w.Kind, Rule: w.Rule, Evidence: w.Evidence, Ref: w.Ref,
-			Message: w.Message, Fix: w.Fix, Confidence: w.Confidence, Enforcement: enf})
+		out = append(out, core.Finding{Rule: w.Rule, Text: w.Text, Evidence: w.Evidence, Enforcement: enf})
 	}
 	return out, nil
 }
@@ -241,15 +240,12 @@ func (a *Advisor) Close() error {
 	return nil
 }
 
+// wireAdvice is all an advisor sends: what to call it, what to say, and the line it is about, if any.
 type wireAdvice struct {
-	Kind        string  `json:"kind"`
-	Rule        string  `json:"rule"`
-	Evidence    string  `json:"evidence"`
-	Ref         string  `json:"ref"`
-	Message     string  `json:"message"`
-	Fix         string  `json:"fix"`
-	Confidence  float64 `json:"confidence"`
-	Enforcement string  `json:"enforcement"`
+	Rule        string `json:"rule"`
+	Text        string `json:"text"`
+	Evidence    string `json:"evidence"`
+	Enforcement string `json:"enforcement"`
 }
 
 // client is a minimal JSON-RPC 2.0 client over newline-delimited JSON.

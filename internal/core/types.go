@@ -21,13 +21,12 @@ const (
 	EventTurnEnd = "turn_end" // reserved
 )
 
-// Advice kinds. Each has its own concreteness check in the engine.
+// Kinds of advice. Twocents decides the kind, not the advisor: a finding that quotes a line of the edited
+// file is an issue about that line, and anything else is a note.
 const (
-	KindViolation  = "violation"  // must quote a line the agent added
-	KindSuggestion = "suggestion" // must reference a file that exists (e.g. a canonical example)
-	KindContext    = "context"    // must reference a file that exists; lowest priority
-	KindGuidance   = "guidance"   // how to approach a task; there may be no file to point to yet, so it must say what to do
-	KindAnswer     = "answer"     // only in reply to a consult; the agent asked, so no ref is required
+	KindIssue  = "issue"  // quotes a line, which twocents watches: fixed, declined, or still there
+	KindNote   = "note"   // anything else worth knowing; delivered once
+	KindAnswer = "answer" // a note sent in reply to the agent's consult
 )
 
 // Enforcement levels.
@@ -57,7 +56,8 @@ type AddedLine struct {
 	Text string `json:"text"`
 }
 
-// Finding is a concrete issue reported by an advisor.
+// Finding is something an advisor wants the agent to know. An advisor sends only Rule, Text, and if it is
+// about a line, Evidence and Enforcement. Twocents fills in the rest.
 type Finding struct {
 	ID          string    `json:"id"`
 	Kind        string    `json:"kind"`
@@ -65,11 +65,8 @@ type Finding struct {
 	Rule        string    `json:"rule"`
 	File        string    `json:"file"`
 	Line        int       `json:"line,omitempty"`
-	Evidence    string    `json:"evidence,omitempty"` // violation: an added line, quoted exactly
-	Ref         string    `json:"ref,omitempty"`      // suggestion/context: repo-relative file, or an https link, it points to
-	Message     string    `json:"message"`
-	Fix         string    `json:"fix"`
-	Confidence  float64   `json:"confidence"`
+	Evidence    string    `json:"evidence,omitempty"` // an issue: the line it is about, quoted exactly
+	Text        string    `json:"text"`               // what the advisor wants the agent to know, in its own words
 	Enforcement string    `json:"enforcement"`
 	State       string    `json:"state"`
 	Created     time.Time `json:"created"`

@@ -78,7 +78,7 @@ func (n namedAdvisor) Review(_ context.Context, ev Event) ([]Finding, error) {
 	var out []Finding
 	for _, l := range ev.Added {
 		if strings.Contains(l.Text, "BAD") {
-			out = append(out, Finding{Rule: "r", Evidence: l.Text, Confidence: 1})
+			out = append(out, Finding{Rule: "r", Evidence: l.Text, Text: "m"})
 		}
 	}
 	return out, nil

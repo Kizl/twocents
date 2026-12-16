@@ -102,6 +102,10 @@ An external advisor is an MCP server (stdio) with one tool, `review`:
   types the advisor handles. That schema is the only declaration; there's no manifest.
 - **Arguments:** `{"event": Event}`.
 - **Result:** `{"advice": [Advice]}`, as `structuredContent`, with the same JSON in a text block.
+  Advice is `{"rule", "text", "evidence"?, "enforcement"?}`. Only what the core acts on has a
+  field of its own; everything else is in `text`. The core infers the kind: advice that quotes
+  a line of the edited file is an issue, anything else a note, and a note in reply to a consult
+  an answer.
 - **Consent:** set by the user per advisor (`share: ["prompt"]`). The core enforces it
   twice: when deciding subscriptions, and again before each call.
 - **Overrides:** the user's per-advisor `enforcement` setting wins over the advisor's own.
@@ -111,12 +115,11 @@ An external advisor is an MCP server (stdio) with one tool, `review`:
 ## The driving agent's channel
 
 `twocents mcp` is an MCP server that Claude Code launches. `connect` registers it in
-`.mcp.json`, or at user scope through `claude mcp add`. It exposes two tools,
-`share_context` and `consult`, which become `context_shared` and `consult` events.
+`.mcp.json`, or at user scope through `claude mcp add`. It exposes three tools:
+`share_context` and `consult`, which become `context_shared` and `consult` events, and
+`decline`, which turns down a finding by id, with a reason.
 
-Answers to a consult are a separate advice kind (`answer`). They don't need a file
-reference, because the agent asked for them. A reference that can't be verified is
-dropped, but the answer is kept.
+Notes sent in reply to a consult are answers, and are returned as the tool result.
 
 MCP calls are routed by tool-use ID, so concurrent sessions in one checkout stay
 separate. Claude Code sends no session ID with MCP requests, but each `tools/call`

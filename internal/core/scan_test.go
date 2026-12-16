@@ -193,7 +193,7 @@ type guide struct{ fix string }
 func (guide) Name() string     { return "guide" }
 func (guide) Events() []string { return []string{EventTaskClarified, EventFileChanged} }
 func (g guide) Review(_ context.Context, ev Event) ([]Finding, error) {
-	return []Finding{{Kind: KindGuidance, Rule: "layout", Message: "for " + ev.Prompt, Fix: g.fix, Confidence: 0.9}}, nil
+	return []Finding{{Rule: "layout", Text: "for " + ev.Prompt + "\n" + g.fix}}, nil
 }
 
 func TestGuidanceIsPassedOnAsSent(t *testing.T) {

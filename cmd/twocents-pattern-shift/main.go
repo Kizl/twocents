@@ -78,8 +78,8 @@ func review(_ context.Context, ev advisorsdk.Event) ([]advisorsdk.Advice, error)
 		case advisorsdk.Consult:
 			if s.relevantTo(ev.Question) {
 				out = append(out, advisorsdk.Advice{
-					Kind: advisorsdk.Answer, Rule: s.Name, Ref: s.Canonical, Confidence: 0.9,
-					Message: fmt.Sprintf("Yes: this codebase is migrating from %s to %s. New code should use %s "+
+					Rule: s.Name,
+					Text: fmt.Sprintf("Yes: this codebase is migrating from %s to %s. New code should use %s "+
 						"(reference: %s); existing code is migrated only when someone asks.%s", s.From, s.To, s.To, s.Canonical, why(s)),
 				})
 			}
@@ -90,10 +90,10 @@ func review(_ context.Context, ev advisorsdk.Event) ([]advisorsdk.Advice, error)
 			}
 			if s.relevantTo(text) {
 				out = append(out, advisorsdk.Advice{
-					Kind: advisorsdk.Suggestion, Rule: s.Name, Ref: s.Canonical, Confidence: 0.9,
-					Message: fmt.Sprintf("This codebase is migrating from %s to %s. Most existing code still uses the old "+
-						"pattern, so don't copy it: new code should use %s.%s", s.From, s.To, s.To, why(s)),
-					Fix: strings.TrimSpace(fmt.Sprintf("Follow %s as the reference. %s", s.Canonical, s.Guidance)),
+					Rule: s.Name,
+					Text: strings.TrimSpace(fmt.Sprintf("This codebase is migrating from %s to %s. Most existing code still uses the old "+
+						"pattern, so don't copy it: new code should use %s.%s\nFollow %s as the reference. %s",
+						s.From, s.To, s.To, why(s), s.Canonical, s.Guidance)),
 				})
 			}
 		case advisorsdk.FileChanged:
@@ -105,10 +105,9 @@ func review(_ context.Context, ev advisorsdk.Event) ([]advisorsdk.Advice, error)
 					continue
 				}
 				out = append(out, advisorsdk.Advice{
-					Kind: advisorsdk.Violation, Rule: s.Name, Evidence: strings.TrimSpace(l.Text), Ref: s.Canonical,
-					Confidence: 0.95, Enforcement: s.Enforcement,
-					Message: fmt.Sprintf("new code uses %s, which this codebase is migrating away from", s.From),
-					Fix:     fmt.Sprintf("use %s instead (see %s)", s.To, s.Canonical),
+					Rule: s.Name, Evidence: strings.TrimSpace(l.Text), Enforcement: s.Enforcement,
+					Text: fmt.Sprintf("new code uses %s, which this codebase is migrating away from. Use %s instead (see %s).",
+						s.From, s.To, s.Canonical),
 				})
 			}
 		}

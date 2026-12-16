@@ -19,13 +19,9 @@ func (l *linkAdvisor) Name() string     { return "links" }
 func (l *linkAdvisor) Events() []string { return []string{EventTaskStarted, EventConsult} }
 func (l *linkAdvisor) Review(_ context.Context, ev Event) ([]Finding, error) {
 	<-l.gate
-	kind := KindSuggestion
-	if ev.Type == EventConsult {
-		kind = KindAnswer
-	}
 	var out []Finding
 	for _, r := range l.refs {
-		out = append(out, Finding{Kind: kind, Rule: "r", Ref: r, Message: "at " + r, Confidence: 0.9})
+		out = append(out, Finding{Rule: "r", Text: "see: " + r})
 	}
 	return out, nil
 }

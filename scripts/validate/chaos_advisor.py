@@ -21,11 +21,11 @@ def review(ev):
         m = re.search(r"# EMIT (\w+)", l.text)
         if not m:
             continue
-        what, v = m.group(1), lambda rule, **k: Advice.violation(rule, **{"evidence": l.text, "message": "m", **k})
+        what, v = m.group(1), lambda rule, **k: Advice(rule, **{"evidence": l.text, "text": "m", **k})
         if what == "ok":
             out.append(v("ok"))
         elif what == "lowconf":
-            out.append(v("lowconf", confidence=0.5))
+            out.append(v("lowconf"))  # the advisor isn't sure, and says so in its text if it wants to
         elif what == "madeup":
             out.append(v("madeup", evidence="this line was never added"))
         elif what == "twice":
@@ -38,11 +38,11 @@ def review(ev):
         elif what == "reqold":
             out.append(v("reqold", evidence="old = 0", enforcement="required"))
         elif what == "req":
-            out.append(v("req", enforcement="required", confidence=0.75))
+            out.append(v("req", enforcement="required"))
         elif what == "adv":
-            out.append(v("adv", confidence=0.95))
+            out.append(v("adv"))
         elif what == "badref":
-            out.append(Advice.suggestion("badref", ref="no/such/file.py", message="m"))
+            out.append(Advice.note("badref", "m\nsee: no/such/file.py"))
         elif what == "crash":
             os._exit(1)
         elif what == "raise":

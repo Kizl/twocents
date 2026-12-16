@@ -43,7 +43,7 @@ func (auditAdvisor) Review(ctx context.Context, ev Event) ([]Finding, error) {
 	var out []Finding
 	for _, l := range ev.Added {
 		if strings.Contains(l.Text, "BAD") {
-			out = append(out, Finding{Rule: "style/no-bad", Evidence: l.Text, Confidence: 1})
+			out = append(out, Finding{Rule: "style/no-bad", Evidence: l.Text, Text: "bad line"})
 		}
 	}
 	return out, nil
@@ -88,7 +88,7 @@ func TestAuditTrail(t *testing.T) {
 
 func TestStatus(t *testing.T) {
 	root := t.TempDir()
-	f := &Finding{Kind: KindViolation, Rule: "r/no-io", File: "a.ts", Evidence: "fs.rm(p);"}
+	f := &Finding{Kind: KindIssue, Rule: "r/no-io", File: "a.ts", Evidence: "fs.rm(p);"}
 	for text, want := range map[string]string{
 		"  fs.rm(p);\n":      "open",
 		"  deps.fs.rm(p);\n": StateResolved,

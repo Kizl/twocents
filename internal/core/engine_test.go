@@ -28,8 +28,7 @@ func (f *fakeAdvisor) Review(ctx context.Context, ev Event) ([]Finding, error) {
 			if strings.Contains(l.Text, "REQ") {
 				enf = Required
 			}
-			out = append(out, Finding{Rule: "bad", Evidence: l.Text, Message: "bad line", Fix: "remove it",
-				Confidence: 0.9, Enforcement: enf})
+			out = append(out, Finding{Rule: "bad", Evidence: l.Text, Text: "bad line\nfix: remove it", Enforcement: enf})
 		}
 	}
 	return out, nil
@@ -185,9 +184,9 @@ func (claimAdvisor) Review(ctx context.Context, ev Event) ([]Finding, error) {
 		return nil, nil // only the second edit, which adds one line
 	}
 	return []Finding{
-		{Rule: "unsure", Evidence: ev.Added[0].Text, Message: "maybe", Confidence: 0.1},
-		{Rule: "old", Evidence: "keep = 0", Message: "old line", Confidence: 0.9, Enforcement: Required},
-		{Rule: "made-up", Evidence: "nowhere()", Message: "made up", Confidence: 0.9, Enforcement: Required},
+		{Rule: "unsure", Evidence: ev.Added[0].Text, Text: "maybe"},
+		{Rule: "old", Evidence: "keep = 0", Text: "old line", Enforcement: Required},
+		{Rule: "made-up", Evidence: "nowhere()", Text: "made up", Enforcement: Required},
 	}, nil
 }
 
@@ -258,9 +257,9 @@ func (t *taskAdvisor) Events() []string { return []string{EventTaskStarted} }
 func (t *taskAdvisor) Review(ctx context.Context, ev Event) ([]Finding, error) {
 	time.Sleep(t.delay)
 	return []Finding{
-		{Kind: KindSuggestion, Rule: "http-client", Ref: t.ref, Message: "use the new client", Confidence: 0.9},
-		{Kind: KindSuggestion, Rule: "ghost", Ref: "does/not/exist.py", Message: "x", Confidence: 0.9},
-		{Kind: KindContext, Rule: "abs", Ref: "/etc/passwd", Message: "x", Confidence: 0.9},
+		{Rule: "http-client", Text: "use the new client\nsee: " + t.ref},
+		{Rule: "ghost", Text: "x\nsee: does/not/exist.py"},
+		{Rule: "abs", Text: "x\nsee: /etc/passwd"},
 	}, nil
 }
 
@@ -312,12 +311,12 @@ func (principalAdvisor) Review(_ context.Context, ev Event) ([]Finding, error) {
 	switch ev.Type {
 	case EventConsult:
 		return []Finding{
-			{Kind: KindAnswer, Rule: "conventions", Message: "Use Client for " + ev.Question, Ref: "canonical.py", Confidence: 0.9},
-			{Kind: KindAnswer, Rule: "ghost", Message: "see the wiki", Ref: "nope.md", Confidence: 0.9},
+			{Rule: "conventions", Text: "Use Client for " + ev.Question + "\nsee: canonical.py"},
+			{Rule: "ghost", Text: "see the wiki\nsee: nope.md"},
 		}, nil
 	case EventContextShared:
 		if strings.Contains(ev.Context, "retry") {
-			return []Finding{{Kind: KindSuggestion, Rule: "retry", Message: "retries live in Client", Ref: "canonical.py", Confidence: 0.9}}, nil
+			return []Finding{{Rule: "retry", Text: "retries live in Client\nsee: canonical.py"}}, nil
 		}
 	}
 	return nil, nil
@@ -391,5 +390,46 @@ func TestToolUseBindingsExpire(t *testing.T) {
 	e.ToolUseStarted("toolu_new", "s2")
 	if _, ok := e.toolUses["toolu_old"]; ok || len(e.toolUses) != 1 {
 		t.Fatalf("expired binding not pruned: %v", e.toolUses)
+	}
+}
+
+// kindAdvisor sends the same three findings on every event; twocents decides what each one is.
+type kindAdvisor struct{}
+
+func (kindAdvisor) Name() string     { return "kind" }
+func (kindAdvisor) Events() []string { return []string{EventFileChanged, EventConsult} }
+func (kindAdvisor) Review(_ context.Context, ev Event) ([]Finding, error) {
+	quote := "x = 1"
+	return []Finding{
+		{Rule: "quoted", Text: "about a line", Evidence: quote, Enforcement: Required},
+		{Rule: "unquoted", Text: "worth knowing", Enforcement: Required},
+		{Rule: "silent"},
+	}, nil
+}
+
+func TestKindIsInferred(t *testing.T) {
+	root := t.TempDir()
+	e := NewEngine(BuiltinOnly(func(string, Config) []Advisor { return []Advisor{kindAdvisor{}} }), log.New(io.Discard, "", 0))
+	e.Deliver(root, "s")
+	os.WriteFile(filepath.Join(root, "a.py"), []byte("x = 1\n"), 0o644)
+	e.FileChanged(root, "s", filepath.Join(root, "a.py"))
+	for i := 0; i < 100 && e.Inflight() > 0; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	got := map[string]string{}
+	for _, f := range e.Snapshot()[root]["s"] {
+		got[f.Rule] = f.Kind + "/" + f.Enforcement
+	}
+	for r, w := range map[string]string{"quoted": KindIssue + "/" + Required, "unquoted": KindNote + "/" + Advisory} {
+		if got[r] != w {
+			t.Errorf("%s: got %q, want %q", r, got[r], w)
+		}
+	}
+	if _, ok := got["silent"]; ok {
+		t.Error("a finding with no text says nothing, and is dropped")
+	}
+	e.Deliver(root, "s")
+	if out := e.Consult(root, root, "s", "anything?"); !strings.Contains(out, "2 advisor answer(s)") || strings.Contains(out, "issue(s)") {
+		t.Fatalf("a note in reply to consult is an answer: %q", out)
 	}
 }

@@ -52,10 +52,10 @@ func TestRoundTripAndSubscriptions(t *testing.T) {
 		Review: func(_ context.Context, ev advisorsdk.Event) ([]advisorsdk.Advice, error) {
 			if ev.Type == advisorsdk.TaskStarted {
 				gotPrompt = ev.Prompt
-				return []advisorsdk.Advice{{Kind: advisorsdk.Suggestion, Rule: "r", Ref: "a.go", Message: "m", Confidence: 1}}, nil
+				return []advisorsdk.Advice{{Rule: "r", Text: "m, see a.go"}}, nil
 			}
-			return []advisorsdk.Advice{{Kind: advisorsdk.Violation, Rule: "v", Evidence: ev.Added[0].Text,
-				Message: "m", Confidence: 0.9, Enforcement: "advisory"}}, nil
+			return []advisorsdk.Advice{{Rule: "v", Evidence: ev.Added[0].Text,
+				Text: "m", Enforcement: "advisory"}}, nil
 		},
 	}
 
@@ -76,7 +76,7 @@ func TestRoundTripAndSubscriptions(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	out, err := a.Review(ctx, core.Event{Type: core.EventTaskStarted, Prompt: "add logging"})
-	if err != nil || len(out) != 1 || out[0].Kind != core.KindSuggestion || gotPrompt != "add logging" {
+	if err != nil || len(out) != 1 || out[0].Text != "m, see a.go" || gotPrompt != "add logging" {
 		t.Fatalf("task_started: %+v %v prompt=%q", out, err, gotPrompt)
 	}
 	out, err = a.Review(ctx, core.Event{Type: core.EventFileChanged, Added: []core.AddedLine{{Line: 3, Text: "x()"}}})
@@ -99,7 +99,7 @@ func TestHTTPAdvisorJSONAndSessions(t *testing.T) {
 	adv := advisorsdk.Advisor{Name: "h", Events: []string{advisorsdk.FileChanged},
 		Review: func(_ context.Context, ev advisorsdk.Event) ([]advisorsdk.Advice, error) {
 			calls.Add(1)
-			return []advisorsdk.Advice{{Kind: advisorsdk.Violation, Rule: "r", Evidence: ev.Added[0].Text, Confidence: 1}}, nil
+			return []advisorsdk.Advice{{Rule: "r", Evidence: ev.Added[0].Text, Text: "m"}}, nil
 		}}
 	var sawSession, sawAuth atomic.Bool
 	h := adv.HTTPHandler()
@@ -132,7 +132,7 @@ func TestHTTPAdvisorJSONAndSessions(t *testing.T) {
 func TestHTTPAdvisorSSEResponse(t *testing.T) {
 	adv := advisorsdk.Advisor{Name: "s", Events: []string{advisorsdk.FileChanged},
 		Review: func(context.Context, advisorsdk.Event) ([]advisorsdk.Advice, error) {
-			return []advisorsdk.Advice{{Kind: advisorsdk.Violation, Rule: "sse", Evidence: "y", Confidence: 1}}, nil
+			return []advisorsdk.Advice{{Rule: "sse", Evidence: "y", Text: "m"}}, nil
 		}}
 	inner := adv.HTTPHandler()
 	// Wrap: answer tools/call as an SSE stream with a progress notification first.
