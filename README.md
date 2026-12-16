@@ -229,6 +229,9 @@ In your own `~/.twocents/config.json`, or in the repo's `.twocents/config.json` 
 - **What it subscribes to:** the event types it declares in its `review` tool schema.
   There's no manifest.
 - **Writing one in Go:** use `pkg/advisorsdk`. Any MCP SDK works for other languages.
+- **Examples:** [specialists](https://github.com/Kizl/specialists) is a working set of
+  advisors you can install or copy from: markdown rules plus multi-step Python agents,
+  each built around one engineering principle. They're examples, not recommended defaults.
 
 ## The driving agent stays in charge
 
@@ -343,6 +346,11 @@ advisor.run()   # stdio; or advisor.run(http=("127.0.0.1", 7600))
 ```
 
 Reviews run at the same time, on threads, so guard any state they share.
+
+For full advisors built on this SDK, see
+[`prior-art`](https://github.com/Kizl/specialists/tree/main/agents/prior-art), which
+sends notes, and [`review`](https://github.com/Kizl/specialists/tree/main/agents/review),
+a multi-step agent that sends issues.
 
 The official `mcp` SDK also works, in either version (`MCPServer` in 2.x, `FastMCP` in
 1.x). Declare `type: Literal[...]` on your event model; twocents reads it from the
