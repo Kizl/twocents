@@ -459,8 +459,9 @@ State lives in `~/.twocents/` (socket, lock, `twocents.log`). Override it with `
 
 ## Status
 
-v0.3-dev. Hook mode (Claude Code; Cursor reads the same hooks), macOS and Linux.
-Includes the MCP advisor protocol (stdio and HTTP), advice kinds, task-start advice, the
-driving agent's tools (`share_context`, `consult`), user-level advisors, Python
-SDKs, `pattern-shift`, and advisor package management.
+Early and experimental; no version is tagged yet. Hook mode (Claude Code; Cursor reads
+the same hooks), macOS and Linux. Includes the MCP advisor protocol (stdio and HTTP),
+task-start advice, the driving agent's tools (`share_context`, `consult`, `decline`),
+user-level advisors, the Python SDK, `pattern-shift`, advisor package management, and
+the audit.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and roadmap.

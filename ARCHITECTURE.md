@@ -4,16 +4,18 @@
 
 1. **The agent never has to do anything.** Findings are pushed into its context by the
    harness. It never needs to remember to check, because "remember to" is the bug.
-2. **Advisors never talk to the agent, and never watch it.** They receive events from
-   the core and return findings to it. The core alone decides what reaches the agent,
-   and when.
+2. **Advisors never talk to the agent directly.** They see only the events the core sends
+   them (edits, and the user's request if you share it) and return findings to it. The core
+   alone decides what reaches the agent, and when.
 3. **Advisors judge, users choose.** Each advisor decides what is worth saying; the audit
    shows users how each one does, so they keep the good ones. The core checks only what it
    alone knows: whether a finding's line still exists, whether it was already delivered, and
    the attention budget across advisors. A required finding must quote an added line.
-4. **Disagree openly, in messages.** Every finding is resolved, declined over MCP with a
-   reason, or still open. Agents and advisors talk through twocents, never through notes
-   written into the code. Silently ignoring a required finding is not an available outcome.
+4. **Disagree openly, in messages.** Every issue ends up resolved, declined over MCP with a
+   reason, stale (fixed before it was shown), or still open. The agent disagrees through
+   twocents, never through notes written into the code. A decline and its reason go to the
+   audit; the advisor that raised the finding isn't told. Silently ignoring a required finding
+   is not an available outcome.
 5. **Fail open.** If twocents breaks, the agent keeps working without it.
 
 ## Components
@@ -30,8 +32,13 @@ harness ──▶ adapter ──▶ core engine ──▶ advisors
 | Hook shim | `internal/hookshim` | `twocents hook claude <event>`: forwards stdin to the server, prints the reply, auto-starts the server, exits 0 even on errors (2 only to wake the agent) |
 | Server | `internal/server` | unix socket (0600, one per user), one flock'd instance, idle exit, adapter routes |
 | Engine | `internal/core` | diffs against snapshots or git HEAD; event dispatch; dedupe; finding lifecycle; delivery budget; Stop logic |
+| Shell-edit scan | `internal/core/scan.go` | finds files changed by shell commands, from `git status` ([details](#edits-made-by-shell-commands)) |
 | Rules advisor | `internal/advisor/rules` | reads rule files on every event; one model call per applicable rule file, in parallel |
+| External advisors | `internal/advisor/external` | MCP client for advisor processes and HTTP services ([protocol](#advisor-protocol-mcp)) |
+| Agent's MCP server | `internal/agentmcp` | `twocents mcp`: `share_context`, `consult` and `decline` for the driving agent ([details](#the-driving-agents-channel)) |
 | Model | `internal/model` | Anthropic Messages API (gateway-aware), Claude Code, or your own command; reports tokens and cost |
+| Audit | `internal/audit` | the JSON Lines record of every event, review, finding, delivery and outcome ([details](#audit-trail)) |
+| Package manager | `internal/pkgmgr` | registry lookup, install, lockfile, updates ([details](#package-management)) |
 | Connect | `internal/connect` | idempotent edits to the harness's settings file |
 
 ## Event flow (hook mode)
@@ -68,8 +75,18 @@ pending ──deliver──▶ delivered ──line gone──▶ resolved
    └──line gone before delivery──▶ stale
 ```
 
-A finding's ID is `hash(advisor, rule, file, evidence)`. Dedupe is per session, and
-an issue that was fixed and then reintroduced is reported again.
+This is the lifecycle of an issue. A note or an answer is delivered once and has no line
+to watch.
+
+An issue's ID is `hash(advisor, rule, file, evidence)`. A note's or an answer's is
+`hash(kind, advisor, rule, text)`. Dedupe is per session, and an issue that was fixed and
+then reintroduced is reported again.
+
+These states are what the engine tracks. The audit records **outcomes**, which
+`twocents audit stats` counts: `fixed` (the line is gone after the agent was told),
+`declined`, `nearby` (the line is unchanged but the agent edited right next to it, so a
+person has to judge), and `ignored` (the turn ended and the line is still there). An issue
+with no outcome yet is counted as open.
 
 ## Edits made by shell commands
 
@@ -171,9 +188,10 @@ can both run advisors as services.
 Subscriptions are read from the `review` tool's schema, following `$ref`, `allOf`,
 `anyOf` and `const`. That is how pydantic and zod emit nested models.
 
-The config is layered: the user's `~/.twocents/config.json`, then the repo's. Each
-advisor remembers which scope it came from, so its lockfile is resolved in the right
-place. The engine reloads advisors when any config or lockfile changes, in either scope.
+Config follows the scope chain described [above](#roots-and-scope-chains): the user's
+`~/.twocents/config.json`, then the repo's, then any nested package's. Each advisor
+remembers which scope it came from, so its lockfile is resolved in the right place. The
+engine reloads advisors when any config or lockfile in the chain changes.
 
 ## Package management
 
@@ -214,22 +232,26 @@ Locking the full dependency tree for npm and PyPI is future work.
 
 - The exact rule text is stored once per version, in `audit/rules/<hash>.md`, and reviews refer to it.
 - Outcomes are observed, not inferred: an edit that removes a delivered finding's line is linked to it. A
-  change made outside the edit tools is found at Stop and stored as a diff.
+  change made by a shell command is found by the scan after that command, or at Stop, and stored as a diff.
 - Recording never changes what the agent is told. If it fails, the log says so once and the session carries on.
 - Labels carry their own copy of the diff, so eval cases outlive the daily files.
 
 ## Roadmap
 
-- **v0.2 (done):** MCP advisors, `pkg/advisorsdk`, advice kinds, `task_started`
-  (UserPromptSubmit), `pattern-shift`, the A/B demo.
-- **v0.3 (in progress):** package management (registry, lockfile, mcpb/npm/pypi,
-  review-gated updates); user-level advisors; HTTP advisors; Python SDKs; the driving
-  agent's `share_context`/`consult` tools. Next: OCI images, git-based rule packs, full
-  dependency locking, pre-edit snapshots (accurate diffs without git).
-- **v0.4:** proxy mode. The same server answers `/v1/messages`. `twocents run -- <agent>`
+No version is tagged yet: `go install …@latest` builds the latest commit on `main`.
+
+- **Done:** MCP advisors and `pkg/advisorsdk`; `task_started` (UserPromptSubmit);
+  `pattern-shift` and the A/B demo; package management (registry, lockfile,
+  mcpb/npm/pypi, review-gated updates); user-level advisors; HTTP advisors; the Python
+  SDK; the driving agent's `share_context`, `consult` and `decline` tools; issue, note
+  and answer kinds inferred by the core; the audit and `audit stats`.
+- **Next:** passing a decline's reason back to the advisor that raised the finding; OCI
+  images; git-based rule packs; full dependency locking; pre-edit snapshots (accurate
+  diffs without git).
+- **Proxy mode:** the same server answers `/v1/messages`. `twocents run -- <agent>`
   chains to your existing gateway. Advice is appended to the latest tool result.
   Final turns are held back while required findings are open. Bedrock SigV4 is out of scope.
-- **v0.5:** a `command_run` event (test and build failures); `turn_end`; arbitration
+- **After that:** a `command_run` event (test and build failures); `turn_end`; arbitration
   between advisors (merging duplicates, resolving contradictions); `twocents explain <file>`.
 - **Later:** an OpenAI-compatible proxy format (Codex, OpenCode), Windows, and a
   conformance suite that replays sessions in both modes.
