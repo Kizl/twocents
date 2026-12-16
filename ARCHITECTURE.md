@@ -11,8 +11,9 @@
    shows users how each one does, so they keep the good ones. The core checks only what it
    alone knows: whether a finding's line still exists, whether it was already delivered, and
    the attention budget across advisors. A required finding must quote an added line.
-4. **Disagree openly.** Every finding is resolved, overridden with a visible marker, or
-   still open. Silently ignoring a required finding is not an available outcome.
+4. **Disagree openly, in messages.** Every finding is resolved, declined over MCP with a
+   reason, or still open. Agents and advisors talk through twocents, never through notes
+   written into the code. Silently ignoring a required finding is not an available outcome.
 5. **Fail open.** If twocents breaks, the agent keeps working without it.
 
 ## Components
@@ -63,7 +64,7 @@ does so per rule file, so a slow rule doesn't delay the others.
 
 ```
 pending ──deliver──▶ delivered ──line gone──▶ resolved
-   │                     └──marker added──▶ overridden
+   │                     └──decline(id, reason)──▶ declined
    └──line gone before delivery──▶ stale
 ```
 

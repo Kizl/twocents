@@ -33,7 +33,7 @@ const (
 // Enforcement levels.
 const (
 	Advisory = "advisory" // delivered once; the agent may ignore it
-	Required = "required" // re-raised at Stop until fixed or explicitly overridden
+	Required = "required" // re-raised at Stop until fixed or declined
 )
 
 // Event is what the core sends to advisors. Advisors never see the harness.
@@ -74,17 +74,18 @@ type Finding struct {
 	State       string    `json:"state"`
 	Created     time.Time `json:"created"`
 	AuditID     string    `json:"audit_id,omitempty"`
+	Reason      string    `json:"reason,omitempty"` // why the agent declined it
 
 	outcome string // last outcome written to the audit log
 }
 
 // Finding states.
 const (
-	StatePending    = "pending"    // produced, not yet shown to the agent
-	StateDelivered  = "delivered"  // shown to the agent
-	StateResolved   = "resolved"   // evidence no longer in the file
-	StateOverridden = "overridden" // agent marked the line `twocents: allow <rule>`
-	StateStale      = "stale"      // resolved before it was ever delivered
+	StatePending   = "pending"   // produced, not yet shown to the agent
+	StateDelivered = "delivered" // shown to the agent
+	StateResolved  = "resolved"  // evidence no longer in the file
+	StateDeclined  = "declined"  // the agent turned it down with the decline tool, giving a reason
+	StateStale     = "stale"     // resolved before it was ever delivered
 )
 
 type callsKey struct{}

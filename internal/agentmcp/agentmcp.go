@@ -1,7 +1,7 @@
 // Package agentmcp is the MCP server the driving agent (Claude Code, etc.)
-// connects to. It gives the agent two optional tools: share_context, to tell
-// advisors its intent, and consult, to ask them a question. The agent decides
-// whether and when to use them; nothing breaks if it never does.
+// connects to. It gives the agent three tools: share_context, to tell advisors
+// its intent, consult, to ask them a question, and decline, to turn down a
+// finding with its reason instead of writing that reason into the code.
 package agentmcp
 
 import (
@@ -23,6 +23,9 @@ const (
 		"arrives with a later tool result."
 	consultDesc = "Ask this project's advisor agents a question, e.g. \"is there a team convention for X?\" or \"is anything " +
 		"in this area being migrated?\". Returns their answers. Advice is input, not orders: you decide what to do with it."
+	declineDesc = "Turn down a twocents finding you won't fix, and say why, e.g. because the user asked for it. Pass the id shown " +
+		"under the finding. It won't be raised again, and your reason is recorded for whoever reviews the work. Use this " +
+		"instead of explaining yourself in a code comment."
 )
 
 type rpc struct {
@@ -41,10 +44,10 @@ type rpcErr struct {
 
 // Call forwards a tool call to the local server. toolUseID is the harness's id
 // for this call, used to route it to the session that made it. Replaceable in tests.
-var Call = func(action, projectDir, text, toolUseID string, timeout time.Duration) (string, error) {
+var Call = func(action, projectDir, text, finding, toolUseID string, timeout time.Duration) (string, error) {
 	var resp server.AgentResponse
 	err := hookshim.Post("/v1/agent/"+action, server.AgentRequest{ProjectDir: projectDir, Session: SessionID(),
-		ToolUseID: toolUseID, Text: text}, timeout, &resp)
+		ToolUseID: toolUseID, Text: text, Finding: finding}, timeout, &resp)
 	return resp.Text, err
 }
 
@@ -117,7 +120,8 @@ func handle(m rpc, version string) (any, *rpcErr) {
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "twocents", "version": version},
 			"instructions": "twocents runs advisor agents alongside you. They may add notes to your tool results; " +
-				"you stay in charge. Use share_context to explain your intent and consult to ask them questions.",
+				"you stay in charge. Use share_context to explain your intent, consult to ask them questions, " +
+				"and decline to turn down a finding with your reason.",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
@@ -130,6 +134,10 @@ func handle(m rpc, version string) (any, *rpcErr) {
 			map[string]any{"name": "consult", "description": consultDesc, "inputSchema": map[string]any{
 				"type": "object", "required": []string{"question"},
 				"properties": map[string]any{"question": str("Your question for the advisors.")}}},
+			map[string]any{"name": "decline", "description": declineDesc, "inputSchema": map[string]any{
+				"type": "object", "required": []string{"finding", "reason"},
+				"properties": map[string]any{"finding": str("The finding's id, from its `id:` line."),
+					"reason": str("Why you are leaving the code as it is.")}}},
 		}}, nil
 	case "tools/call":
 		var p struct {
@@ -137,6 +145,8 @@ func handle(m rpc, version string) (any, *rpcErr) {
 			Arguments struct {
 				Summary  string `json:"summary"`
 				Question string `json:"question"`
+				Finding  string `json:"finding"`
+				Reason   string `json:"reason"`
 			} `json:"arguments"`
 			Meta struct {
 				ToolUseID string `json:"claudecode/toolUseId"`
@@ -149,9 +159,15 @@ func handle(m rpc, version string) (any, *rpcErr) {
 		var err error
 		switch p.Name {
 		case "share_context":
-			text, err = Call("share-context", ProjectDir(), p.Arguments.Summary, p.Meta.ToolUseID, 10*time.Second)
+			text, err = Call("share-context", ProjectDir(), p.Arguments.Summary, "", p.Meta.ToolUseID, 10*time.Second)
 		case "consult":
-			text, err = Call("consult", ProjectDir(), p.Arguments.Question, p.Meta.ToolUseID, 60*time.Second)
+			text, err = Call("consult", ProjectDir(), p.Arguments.Question, "", p.Meta.ToolUseID, 60*time.Second)
+		case "decline":
+			if p.Arguments.Finding == "" || p.Arguments.Reason == "" {
+				return map[string]any{"isError": true, "content": []any{map[string]any{"type": "text",
+					"text": "decline needs the finding's id and your reason."}}}, nil
+			}
+			text, err = Call("decline", ProjectDir(), p.Arguments.Reason, p.Arguments.Finding, p.Meta.ToolUseID, 10*time.Second)
 		default:
 			return nil, &rpcErr{-32602, "unknown tool " + p.Name}
 		}

@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -443,6 +442,41 @@ func (e *Engine) Consult(root, cwd, sessionID, question string) string {
 	return out
 }
 
+// Decline records that the driving agent turned a finding down, and why. A declined finding is not raised again,
+// at Stop or otherwise, and its reason goes to the audit log, where people judge both the agent and the advisor.
+func (e *Engine) Decline(root, sessionID, id, reason string) string {
+	p := e.project(root)
+	sid := e.resolveSession(p, sessionID)
+	id = strings.Trim(strings.TrimSpace(id), "`[]")
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	// The finding's own session first: a resumed session can reach us under another id.
+	sessions := []*session{p.session(sid)}
+	for _, s := range p.sessions {
+		if s.id != sid {
+			sessions = append(sessions, s)
+		}
+	}
+	for _, s := range sessions {
+		for _, f := range s.findings {
+			if f.ID != id || id == "" {
+				continue
+			}
+			switch f.State {
+			case StateDeclined:
+				return fmt.Sprintf("[twocents] [%s/%s] was already declined.", f.Advisor, f.Rule)
+			case StateResolved, StateStale:
+				return fmt.Sprintf("[twocents] [%s/%s] is already gone from the code; nothing to decline.", f.Advisor, f.Rule)
+			}
+			f.State, f.Reason = StateDeclined, reason
+			e.auditOutcomeText(p, s, f, audit.Declined, "", "", reason)
+			e.logger.Printf("%s/%s declined: %s", f.Advisor, f.Rule, reason)
+			return fmt.Sprintf("[twocents] Declined [%s/%s]. Your reason is recorded, and it won't be raised again.", f.Advisor, f.Rule)
+		}
+	}
+	return fmt.Sprintf("[twocents] No finding %q. Each finding's id is on its `id:` line.", id)
+}
+
 // ToolUseStarted records that toolUseID belongs to sessionID. Called from the
 // PreToolUse hook, before the harness invokes the tool.
 func (e *Engine) ToolUseStarted(toolUseID, sessionID string) {
@@ -607,10 +641,6 @@ func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Even
 				f.Enforcement = Advisory
 				e.logger.Printf("%s/%s: required, but it doesn't quote a line this edit added; passed on as advice", a.Name(), f.Rule)
 			}
-			if f.Evidence != "" && (allows(f.Evidence, f.Rule) || status(p.root, &f) == StateOverridden) {
-				drop("line already carries an allow marker")
-				continue
-			}
 			if f.Enforcement != Required {
 				f.Enforcement = Advisory
 			}
@@ -687,18 +717,6 @@ func gitShow(root, rev, rel string) string {
 	return string(out)
 }
 
-var allowRe = regexp.MustCompile(`twocents:\s*allow\s+([A-Za-z0-9_./-]+)`)
-
-// allows reports whether a line carries an override marker for rule.
-func allows(line, rule string) bool {
-	for _, m := range allowRe.FindAllStringSubmatch(line, -1) {
-		if m[1] == rule || strings.HasSuffix(rule, "/"+m[1]) || strings.HasSuffix(m[1], "/"+rule) {
-			return true
-		}
-	}
-	return false
-}
-
 // status re-checks a finding against the file as it is now.
 func status(root string, f *Finding) string {
 	if f.Kind != KindViolation || f.Evidence == "" {
@@ -708,28 +726,14 @@ func status(root string, f *Finding) string {
 	if err != nil {
 		return StateResolved
 	}
-	lines := strings.Split(string(b), "\n")
-	state := StateResolved
-	for i, line := range lines {
+	for _, line := range strings.Split(string(b), "\n") {
 		// Compare whole lines: `deps.fs.rm(p)` contains `fs.rm(p)` but fixes it.
-		same := strings.TrimSpace(line) == f.Evidence
-		if !same && !(strings.Contains(line, f.Evidence) && allows(line, f.Rule)) {
-			continue
+		if strings.TrimSpace(line) == f.Evidence {
+			return "open"
 		}
-		if allows(line, f.Rule) || i > 0 && commentAllows(lines[i-1], f.Rule) || i+1 < len(lines) && commentAllows(lines[i+1], f.Rule) {
-			state = StateOverridden
-			continue
-		}
-		return "open"
 	}
-	return state
+	return StateResolved
 }
-
-var commentRe = regexp.MustCompile(`^\s*(//|#|/\*|\*|--|<!--|;)`)
-
-// commentAllows reports whether line is only a comment and carries an override
-// marker for rule. Agents often put the marker above or below a long line.
-func commentAllows(line, rule string) bool { return commentRe.MatchString(line) && allows(line, rule) }
 
 // Deliver returns steering text for the agent after a tool call, or "" to stay
 // silent. Only pending findings still present in the code are delivered, most
@@ -769,9 +773,6 @@ func (e *Engine) collectPending(p *project, s *session) []*Finding {
 		case StateResolved:
 			f.State = StateStale
 			e.auditOutcome(p, s, f, audit.Stale, "", "")
-		case StateOverridden:
-			f.State = StateOverridden
-			e.auditOutcome(p, s, f, audit.Overridden, "", "")
 		default:
 			items = append(items, f)
 		}
@@ -894,9 +895,6 @@ func (e *Engine) stop(root, sessionID string, stopActive bool, key string, runni
 		case StateResolved:
 			f.State = StateResolved
 			e.auditOutcome(p, s, f, audit.Fixed, "", p.unseenDiff(f.File))
-		case StateOverridden:
-			f.State = StateOverridden
-			e.auditOutcome(p, s, f, audit.Overridden, "", p.unseenDiff(f.File))
 		default:
 			if f.Enforcement == Required && !stopActive {
 				unresolved = append(unresolved, f)
@@ -936,7 +934,7 @@ func Format(fresh, unresolved []*Finding) string {
 	if len(issues)+len(unresolved) > 0 {
 		fmt.Fprintf(&sb, "[twocents] Advisor agents reviewed your recent edits against this project's rules and found %d issue(s). "+
 			"Fix each one. If you have a concrete reason not to (for example, the user explicitly asked for it), leave the code "+
-			"and add a comment containing `twocents: allow <rule>` plus your reason on that same line, or in a comment directly above or below it.\n", len(issues)+len(unresolved))
+			"and call twocents's `decline` tool with the finding's id and your reason. Don't write that reason into the code.\n", len(issues)+len(unresolved))
 		for _, f := range issues {
 			note := ""
 			if f.Enforcement == Required {
@@ -945,7 +943,7 @@ func Format(fresh, unresolved []*Finding) string {
 			writeIssue(&sb, f, note)
 		}
 		for _, f := range unresolved {
-			writeIssue(&sb, f, " (required, still unresolved: fix it or mark the override)")
+			writeIssue(&sb, f, " (required, still unresolved: fix it or decline it)")
 		}
 	}
 	if len(notes) > 0 {
@@ -984,6 +982,7 @@ func writeIssue(sb *strings.Builder, f *Finding, note string) {
 		loc = fmt.Sprintf("%s:%d", f.File, f.Line)
 	}
 	fmt.Fprintf(sb, "\n- [%s/%s]%s %s: %s\n    offending: %s\n", f.Advisor, f.Rule, note, loc, f.Message, f.Evidence)
+	defer fmt.Fprintf(sb, "    id: %s\n", f.ID)
 	if f.Fix != "" {
 		fmt.Fprintf(sb, "    fix: %s\n", f.Fix)
 	}

@@ -270,7 +270,7 @@ Report ONLY concrete violations of the rules above that are introduced by added 
 Ignore style opinions, anything the rules do not cover, and anything you are unsure about.
 Judge each added line as it now stands, not how it differs from the removed (-) line. A line that uses what the rule
 requires complies, even when that call is wrapped in other code.
-Ignore lines containing "twocents: allow". Most diffs have no violations; an empty list is the normal answer.
+Most diffs have no violations; an empty list is the normal answer.
 
 Respond with ONLY a JSON array, no prose, no code fence. Each item:
 {"rule": "<short rule id>", "evidence": "<one added line copied EXACTLY from the diff, without the leading +>",

@@ -26,7 +26,7 @@ agent edits app.py ──▶ twocents (local server) ──▶ advisors review t
         │                                                   │
 next tool call ◀── "[twocents] 1 issue: app.py:17 ..." ◀── findings that survive filtering
 agent finishes first ◀── woken only if a review still running finds something
-required rules       ◀── the agent waits for these, and must fix or override what they find
+required rules       ◀── the agent waits for these, and must fix or decline what they find
 ```
 
 ## Quick start (Claude Code / Cursor)
@@ -95,19 +95,20 @@ there the agent waits for every review. If you connected a repo before this beha
 
 ## Disagreeing is allowed, silently ignoring a finding is not
 
-When the agent has a good reason not to follow a rule (for example, the user explicitly
-asked for it), it leaves the code and adds a marker on that line, or in a comment directly
-above or below it:
+Each finding the agent is told about comes with an id. When the agent has a good reason not to
+follow it (for example, the user explicitly asked for it), it leaves the code and says so over
+MCP, not in a code comment:
 
-```python
-time.sleep(2)  # twocents: allow use-backoff-delay — upstream rate limiter needs a fixed interval
+```
+decline(finding: "3f9a1c0e7b2d4a61", reason: "upstream rate limiter needs a fixed interval")
 ```
 
 - **Advisory findings** are delivered once.
 - **Required findings** are raised again when the agent tries to finish, until the line
-  is fixed or carries the marker. This happens once per stop, so it can't loop forever.
+  is fixed or the finding is declined. This happens once per stop, so it can't loop forever.
 
-The marker stays in the diff, so whoever reviews the PR sees every exception.
+The code stays free of notes to the tooling. Every decline and its reason is in the audit
+(`twocents audit show <id>`), where you can see which advisors are often turned down, and why.
 
 ## Auditing your reviewers
 
@@ -117,7 +118,7 @@ Every review is recorded on your machine, so you can see what each reviewer did 
 twocents audit                 # findings in this project, and what came of each
 twocents audit show <id>       # the diff reviewed, the raw answer, what the agent was told, the change that followed
 twocents audit edits           # every reviewed edit, including the ones nobody flagged
-twocents audit stats           # per rule file: errors, speed, tokens, cost, dropped, fixed, overridden, ignored
+twocents audit stats           # per rule file (or --by advisor): errors, speed, tokens, cost, dropped, fixed, declined, ignored
 ```
 
 Add `--all` for every project, or filter with `--since 7d`, `--session` and `--rule`.
@@ -125,7 +126,7 @@ Add `--all` for every project, or filter with `--since 7d`, `--session` and `--r
 | Outcome | Meaning |
 |---|---|
 | `fixed` | the line is gone; linked to the edit that did it |
-| `overridden` | the agent left it with a `twocents: allow` marker |
+| `declined` | the agent turned it down with the `decline` tool; its reason is kept |
 | `nearby` | the line is unchanged, but the agent edited right next to it. Judge this one yourself |
 | `ignored` | the agent finished and the line is still there |
 | `stale` | the line was gone before the agent was told, so it isn't credited to the reviewer |
@@ -202,16 +203,17 @@ Advisors only send messages. twocents has no way for an advisor to change a file
 agent decides what to do with it. An external advisor is still a program running as you, so twocents can't stop one from
 writing files by itself. Only install advisors you trust.
 
-`twocents connect claude` also gives the agent two MCP tools. Using them is optional:
+`twocents connect claude` also gives the agent three MCP tools:
 
 - **`share_context(summary)`:** tells advisors what it's doing and why. Advisors use this
   to avoid false alarms and to give relevant guidance.
 - **`consult(question)`:** asks advisors a question, and their answers come back as the
   tool result.
+- **`decline(finding, reason)`:** turns down a finding the agent won't fix, and says why.
 
-Advice is input, not orders. The agent can override any finding with a visible
-`twocents: allow <rule>` comment that gives its reason. The only thing that can block
-the agent from finishing is a rule a human marked `required`.
+Advice is input, not orders. The agent can decline any finding, giving its reason. The only
+thing that can block the agent from finishing is a rule a human marked `required`, and then
+only until it is fixed or declined.
 
 ## Watching every session from one advisor
 

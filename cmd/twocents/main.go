@@ -208,7 +208,7 @@ func connectCmd(args []string) {
 const exampleRule = `---
 name: example
 paths: ["**/*.py"]
-# enforcement: required   # uncomment to re-raise at Stop until fixed or overridden
+# enforcement: required   # uncomment to re-raise at Stop until fixed or declined
 ---
 Replace this file with your own rules. Keep each rule short, give it an id, and
 make it checkable from a diff alone:

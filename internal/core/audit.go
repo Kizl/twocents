@@ -40,12 +40,17 @@ func (e *Engine) auditDelivery(p *project, s *session, via, text string, items [
 // auditOutcome records a finding's fate when it changes. event is the edit that
 // caused it, if one of the agent's edit tools did; otherwise d is the change.
 func (e *Engine) auditOutcome(p *project, s *session, f *Finding, outcome, event, d string) {
+	e.auditOutcomeText(p, s, f, outcome, event, d, "")
+}
+
+// auditOutcomeText is auditOutcome with words from the agent, such as its reason for declining.
+func (e *Engine) auditOutcomeText(p *project, s *session, f *Finding, outcome, event, d, text string) {
 	if f.outcome == outcome {
 		return
 	}
 	f.outcome = outcome
 	e.Audit.Write(audit.Record{Type: audit.TOutcome, Project: p.root, Session: s.id, Event: event, Finding: f.AuditID,
-		Rule: f.Rule, File: f.File, Outcome: outcome, Diff: d})
+		Rule: f.Rule, File: f.File, Outcome: outcome, Diff: d, Text: text})
 }
 
 // auditEdit links an edit to the delivered findings it settled or brought back.
@@ -58,10 +63,8 @@ func (e *Engine) auditEdit(p *project, s *session, ev Event) {
 		switch status(p.root, f) {
 		case StateResolved:
 			e.auditOutcome(p, s, f, audit.Fixed, ev.ID, "")
-		case StateOverridden:
-			e.auditOutcome(p, s, f, audit.Overridden, ev.ID, "")
 		default:
-			if f.outcome == audit.Fixed || f.outcome == audit.Overridden {
+			if f.outcome == audit.Fixed {
 				e.auditOutcome(p, s, f, audit.Reopened, ev.ID, "")
 			} else if nearChange(ev.Diff, f.Evidence) {
 				e.auditOutcome(p, s, f, audit.Nearby, ev.ID, "")

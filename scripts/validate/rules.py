@@ -128,7 +128,7 @@ def session(a):
     print("--- final app/fetch.py\n" + (b.repo / "app/fetch.py").read_text())
     print("--- final message\n" + str(res.get("result")))
     b.close()
-    return bool(fs) and all(e == "required" and st in ("resolved", "overridden") for _, e, st, _ in fs)
+    return bool(fs) and all(e == "required" and st in ("resolved", "declined") for _, e, st, _ in fs)
 
 
 if __name__ == "__main__":

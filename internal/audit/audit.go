@@ -38,12 +38,12 @@ const Kept = "kept" // anything else is the reason it was dropped
 
 // Outcomes of a finding. The last one recorded wins.
 const (
-	Fixed      = "fixed"      // the line is gone from the file after the agent was told
-	Overridden = "overridden" // the line carries a `twocents: allow` marker
-	Ignored    = "ignored"    // the agent finished its turn and the line is still there
-	Nearby     = "nearby"     // the line is unchanged, but the agent edited right next to it: a person has to judge
-	Reopened   = "reopened"   // the line came back
-	Stale      = "stale"      // the line was gone before the agent was told
+	Fixed    = "fixed"    // the line is gone from the file after the agent was told
+	Declined = "declined" // the agent turned it down with the decline tool; its reason is in Text
+	Ignored  = "ignored"  // the agent finished its turn and the line is still there
+	Nearby   = "nearby"   // the line is unchanged, but the agent edited right next to it: a person has to judge
+	Reopened = "reopened" // the line came back
+	Stale    = "stale"    // the line was gone before the agent was told
 )
 
 // Record is one line of the audit log. Which fields are set depends on Type.
@@ -58,7 +58,7 @@ type Record struct {
 	Kind     string   `json:"kind,omitempty"` // event type; on a finding, its kind
 	File     string   `json:"file,omitempty"`
 	Diff     string   `json:"diff,omitempty"` // on an outcome: a change made outside the edit tools
-	Text     string   `json:"text,omitempty"` // prompt, question or context; on a delivery, what the agent saw
+	Text     string   `json:"text,omitempty"` // prompt, question or context; on a delivery, what the agent saw; on a decline, its reason
 	Advisors []string `json:"advisors,omitempty"`
 
 	// review

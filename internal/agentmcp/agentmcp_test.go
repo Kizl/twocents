@@ -11,13 +11,13 @@ import (
 )
 
 func TestToolsAndFailOpen(t *testing.T) {
-	var gotAction, gotText, gotToolUse string
+	var gotAction, gotText, gotToolUse, gotFinding string
 	fail := false
-	Call = func(action, dir, text, toolUseID string, _ time.Duration) (string, error) {
+	Call = func(action, dir, text, finding, toolUseID string, _ time.Duration) (string, error) {
 		if fail {
 			return "", errors.New("socket gone")
 		}
-		gotAction, gotText, gotToolUse = action, text, toolUseID
+		gotAction, gotText, gotToolUse, gotFinding = action, text, toolUseID, finding
 		return "answered: " + text, nil
 	}
 	inR, inW := io.Pipe()
@@ -34,7 +34,7 @@ func TestToolsAndFailOpen(t *testing.T) {
 	}
 	send(1, "initialize", map[string]any{"protocolVersion": "2025-06-18"})
 	tools := send(2, "tools/list", map[string]any{})["tools"].([]any)
-	if len(tools) != 2 {
+	if len(tools) != 3 {
 		t.Fatalf("tools: %v", tools)
 	}
 	res := send(3, "tools/call", map[string]any{"name": "consult", "arguments": map[string]any{"question": "conventions?"},
@@ -46,6 +46,14 @@ func TestToolsAndFailOpen(t *testing.T) {
 	send(4, "tools/call", map[string]any{"name": "share_context", "arguments": map[string]any{"summary": "plan"}})
 	if gotAction != "share-context" || gotText != "plan" || gotToolUse != "" {
 		t.Fatalf("share: %s %s %q", gotAction, gotText, gotToolUse)
+	}
+	send(6, "tools/call", map[string]any{"name": "decline", "arguments": map[string]any{"finding": "ab12", "reason": "user asked"}})
+	if gotAction != "decline" || gotText != "user asked" || gotFinding != "ab12" {
+		t.Fatalf("decline: %s %s %s", gotAction, gotText, gotFinding)
+	}
+	res = send(7, "tools/call", map[string]any{"name": "decline", "arguments": map[string]any{"finding": "ab12"}})
+	if res["isError"] != true {
+		t.Fatalf("a decline needs a reason: %v", res)
 	}
 	fail = true
 	res = send(5, "tools/call", map[string]any{"name": "consult", "arguments": map[string]any{"question": "x"}})

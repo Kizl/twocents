@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BIN = Path(os.environ.get("TWOCENTS_BIN", ROOT / "bin" / "twocents"))  # override to compare builds
 SHIFT = ROOT / "bin" / "twocents-pattern-shift"
-TOOLS = "Read,Edit,Write,Bash,mcp__twocents__consult,mcp__twocents__share_context"
+TOOLS = "Read,Edit,Write,Bash,mcp__twocents__consult,mcp__twocents__share_context,mcp__twocents__decline"
 
 
 def sh(args, cwd, env=None, **kw):
@@ -81,6 +81,20 @@ class Box:
 
     def tool(self, session="s1"):
         return self.hook("post-tool-use", session, tool_name="Read", tool_input={})
+
+    def mcp(self, tool, session="s1", **arguments):
+        """Call one of the agent's MCP tools through `twocents mcp`, as the agent would; returns its text."""
+        msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+                {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": tool, "arguments": arguments}}]
+        r = sh([BIN, "mcp"], self.repo, dict(self.env, CLAUDE_PROJECT_DIR=str(self.repo / self.project), CLAUDE_CODE_SESSION_ID=session),
+               input="".join(json.dumps(m) + "\n" for m in msgs), timeout=60)
+        res = next(m for m in map(json.loads, r.stdout.splitlines()) if m.get("id") == 2)["result"]
+        return res["content"][0]["text"]
+
+    def decline(self, rule, reason, session="s1"):
+        """Decline the open finding for rule, by the id the agent was shown."""
+        f = next(f for f in self.findings(session) if rule in (f["rule"], f["rule"].split("/")[-1]) and f["state"] == "delivered")
+        return self.mcp("decline", session, finding=f["id"], reason=reason)
 
     def status(self):
         r = sh([BIN, "status"], self.repo, self.env)

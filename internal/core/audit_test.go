@@ -92,12 +92,8 @@ func TestStatus(t *testing.T) {
 	for text, want := range map[string]string{
 		"  fs.rm(p);\n":      "open",
 		"  deps.fs.rm(p);\n": StateResolved,
-		"  fs.rm(p); // twocents: allow no-io needed\n":              StateOverridden,
-		"  // twocents: allow no-io needed\n  fs.rm(p);\n":           StateOverridden,
-		"  fs.rm(p);\n  // twocents: allow rules/r/no-io needed\n":   StateOverridden,
-		"  fs.rm(p);\n  x(); // twocents: allow no-io for x only\n":  "open",
-		"  fs.rm(p);\n  // twocents: allow another-rule\n":           "open",
-		"  fs.rm(p); // twocents: allow no-io once\n\n  fs.rm(p);\n": "open",
+		"  fs.rm(p); // a comment doesn't settle it\n": StateResolved,
+		"  x();\n  fs.rm(p);\n":                        "open",
 	} {
 		os.WriteFile(filepath.Join(root, "a.ts"), []byte(text), 0o644)
 		if got := status(root, f); got != want {

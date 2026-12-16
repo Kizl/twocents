@@ -79,11 +79,11 @@ def suite(out, http):
         s2 = b.hook("stop", "stop", stop_hook_active=True)[0]
         c("Stop re-raises an open required finding, not the advisory one", rules_in(s1) == ["req"], s1[:120])
         c("Stop does not loop when already continuing", not s2, s2[:120])
-        b.edit("i.py", "i = 1  # EMIT req  # twocents: allow req - fixed interval needed\nj = 1  # EMIT adv\n", "stop")
-        b.settle()
+        said = b.decline("req", "fixed interval needed", "stop")
         s3 = b.hook("stop", "stop", stop_hook_active=False)[0]
-        st = {f["rule"]: f["state"] for f in b.findings("stop") if f["rule"] == "req"}
-        c("an allow marker on the line resolves it", not s3 and st == {"req": "overridden"}, f"{s3[:120]} {st}")
+        st = {f["rule"]: (f["state"], f.get("reason")) for f in b.findings("stop") if f["rule"] == "req"}
+        c("declining over MCP settles it, with the reason kept and the code untouched", "Declined [chaos/req]" in said and not s3
+          and st == {"req": ("declined", "fixed interval needed")} and "EMIT req\n" in (b.repo / "i.py").read_text(), f"{said} {s3[:120]} {st}")
 
         b.hook("user-prompt-submit", "priv", prompt="SECRET-PROMPT")
         b.settle()

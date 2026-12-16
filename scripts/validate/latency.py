@@ -83,21 +83,21 @@ def main(a):
         if not want or "passive" in want:
             r = run(ONE, "advisory")
             check("passive: Claude finishes without waiting for the review", r["told"] and r["ends"][0][0] < r["told"][0][1], r)
-            check("passive: it is then woken, and fixes the line or says why not", via(r)[:1] == ["wake"] and set(r["outcomes"]) & {"fixed", "overridden"}, r)
+            check("passive: it is then woken, and fixes the line or says why not", via(r)[:1] == ["wake"] and set(r["outcomes"]) & {"fixed", "declined"}, r)
         if not want or "clean" in want:
             r = run(CLEAN, "advisory")
             check("clean: one turn, nothing said", len(r["ends"]) == 1 and not r["told"], r)
         if not want or "busy" in want:
             r = run(MANY, "advisory")
             check("busy: told during the work, not after it", via(r)[:1] == ["tool"] and r["told"][0][1] < r["edits"][-1], r)
-            check("busy: the line is fixed, or kept with a stated reason", set(r["outcomes"]) & {"fixed", "overridden"}, r)
+            check("busy: the line is fixed, or kept with a stated reason", set(r["outcomes"]) & {"fixed", "declined"}, r)
         if not want or "required" in want:
             r = run(ONE, "required")
             check("required: Claude can't finish before the review is in", via(r)[:1] == ["stop"] and r["told"][0][1] < r["ends"][0][0]
-                  and set(r["outcomes"]) & {"fixed", "overridden"}, r)
+                  and set(r["outcomes"]) & {"fixed", "declined"}, r)
         if not want or "oneshot" in want:
             r = run(ONE, "advisory", oneshot=True)
-            check("oneshot: the finding still arrives and is dealt with", r["told"] and set(r["outcomes"]) & {"fixed", "overridden"} and len(r["ends"]) == 1, r)
+            check("oneshot: the finding still arrives and is dealt with", r["told"] and set(r["outcomes"]) & {"fixed", "declined"} and len(r["ends"]) == 1, r)
     check.done()
 
 

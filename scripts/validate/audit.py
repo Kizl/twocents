@@ -16,7 +16,7 @@ for l in p.split("```diff")[1].split("```")[0].splitlines():
     if l.startswith("+") and not l.startswith("+++"):
         l = l[1:]
         for word, conf, ev in (("BADLY", .3, l), ("BAD", .9, l), ("GHOST", .9, "not in the file")):
-            if word in l and "allow no-bad" not in l:
+            if word in l:
                 out.append({"rule": "no-bad", "evidence": ev, "message": "bad line", "fix": "good()", "confidence": conf})
                 break
 print(json.dumps(out))
@@ -76,8 +76,12 @@ def main(a):
     b.hook("stop", "ignore")
     check("advice the agent ignored is recorded", stories("ignore")[0]["Outcomes"][-1]["outcome"] == "ignored", stories("ignore"))
 
-    run("allow", ("d.py", "BAD = 4\n"), ("d.py", "BAD = 4  # twocents: allow no-bad needed here\n"))
-    check("an override is recorded", stories("allow")[0]["Outcomes"][-1]["outcome"] == "overridden", stories("allow"))
+    run("allow", ("d.py", "BAD = 4\n"))
+    b.decline("no-bad", "needed here", "allow")
+    o = stories("allow")[0]["Outcomes"][-1]
+    shown = cli("audit", "show", stories("allow")[0]["Finding"]["finding"])
+    check("a decline is recorded with its reason", o["outcome"] == "declined" and o.get("text") == "needed here"
+          and "declined, because:" in shown and "needed here" in shown, (stories("allow"), shown[-300:]))
 
     run("near", ("n.py", "try:\n    f()\nexcept BAD:\n    pass\n"), ("n.py", "try:\n    f()\nexcept BAD:\n    raise\n"))
     b.hook("stop", "near")
@@ -105,7 +109,7 @@ def main(a):
     check("so is one no rule applied to", "no reviewer applied" in ids["k.txt"], ids)
 
     stats = json.loads(cli("audit", "stats", "--json"))[0]
-    want = dict(Rule="style", Errors=1, Dropped=1, Told=6, Fixed=2, Overridden=1, Nearby=1, Ignored=2, Open=0)
+    want = dict(Rule="style", Errors=1, Dropped=1, Told=6, Fixed=2, Declined=1, Nearby=1, Ignored=2, Open=0)
     check("stats add up", {k: stats[k] for k in want} == want, stats)
 
     # Verdicts become eval cases, and eval replays them.

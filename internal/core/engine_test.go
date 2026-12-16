@@ -87,8 +87,8 @@ func TestDeliverOnceAndFilters(t *testing.T) {
 	if strings.Count(out, "\n- [") != 1 {
 		t.Fatalf("hallucinated/low-confidence findings leaked: %q", out)
 	}
-	if !strings.Contains(out, "twocents: allow <rule>") {
-		t.Error("message should explain the override marker")
+	if !strings.Contains(out, "`decline` tool") || !strings.Contains(out, "    id: ") {
+		t.Error("message should explain how to decline, and give the id to decline")
 	}
 	if again := f.e.Deliver(f.root, "s1"); again != "" {
 		t.Fatalf("delivered twice: %q", again)
@@ -155,13 +155,22 @@ func TestRequiredReRaisedOnceThenOverride(t *testing.T) {
 	if out := f.e.Stop(f.root, "s1", true); out != "" {
 		t.Fatalf("looped: %q", out)
 	}
-	// Explicit override clears it for good.
-	f.write(base + line + "  # twocents: allow bad — user asked for it\n")
-	if out := f.e.Stop(f.root, "s1", false); out != "" {
-		t.Fatalf("override not honored: %q", out)
+	// Declining it, with a reason, clears it for good. Nothing is written into the code.
+	id := f.e.Snapshot()[f.root]["s1"][0].ID
+	if out := f.e.Decline(f.root, "", "nope", "x"); !strings.Contains(out, "No finding") {
+		t.Fatalf("unknown id: %q", out)
 	}
-	if got := f.e.Snapshot()[f.root]["s1"][0].State; got != StateOverridden {
-		t.Fatalf("state = %s", got)
+	if out := f.e.Decline(f.root, "s1", id, "the user asked for it"); !strings.Contains(out, "Declined [fake/bad]") {
+		t.Fatalf("decline: %q", out)
+	}
+	if out := f.e.Stop(f.root, "s1", false); out != "" {
+		t.Fatalf("decline not honored: %q", out)
+	}
+	if got := f.e.Snapshot()[f.root]["s1"][0]; got.State != StateDeclined || got.Reason != "the user asked for it" {
+		t.Fatalf("got %+v", got)
+	}
+	if out := f.e.Decline(f.root, "s1", id, "again"); !strings.Contains(out, "already declined") {
+		t.Fatalf("decline twice: %q", out)
 	}
 }
 

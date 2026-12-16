@@ -70,14 +70,14 @@ func Stories(recs []Record, labels []Label) []*Story {
 
 // RuleStats summarizes one rule.
 type RuleStats struct {
-	Rule                                                string
-	Reviews, Errors                                     int // per rule: model calls of built-in rules. Per advisor: reviews
-	Millis                                              int64
-	Tokens                                              int
-	CostUSD                                             float64 // of the calls that reported one
-	Raised, Dropped, Told                               int
-	Fixed, Overridden, Nearby, Ignored, Open, Unchecked int // of those told
-	Right, Wrong, Missed                                int // human labels
+	Rule                                              string
+	Reviews, Errors                                   int // per rule: model calls of built-in rules. Per advisor: reviews
+	Millis                                            int64
+	Tokens                                            int
+	CostUSD                                           float64 // of the calls that reported one
+	Raised, Dropped, Told                             int
+	Fixed, Declined, Nearby, Ignored, Open, Unchecked int // of those told
+	Right, Wrong, Missed                              int // human labels
 }
 
 // Stats summarizes recs per rule file (the part of a rule id before "/").
@@ -148,8 +148,8 @@ func stats(recs []Record, labels []Label, byAdvisor bool) map[string]*RuleStats 
 		switch st.Outcome() {
 		case Fixed:
 			s.Fixed++
-		case Overridden:
-			s.Overridden++
+		case Declined:
+			s.Declined++
 		case Nearby:
 			s.Nearby++
 		case Ignored:

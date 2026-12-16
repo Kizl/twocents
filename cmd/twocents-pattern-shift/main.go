@@ -101,7 +101,7 @@ func review(_ context.Context, ev advisorsdk.Event) ([]advisorsdk.Advice, error)
 				continue
 			}
 			for _, l := range ev.Added {
-				if strings.Contains(l.Text, "twocents: allow") || !s.matches(l.Text) {
+				if !s.matches(l.Text) {
 					continue
 				}
 				out = append(out, advisorsdk.Advice{
@@ -278,7 +278,7 @@ func progress(root string) {
 			}
 			n := 0
 			for _, line := range strings.Split(string(b), "\n") {
-				if s.matches(line) && !strings.Contains(line, "twocents: allow") {
+				if s.matches(line) {
 					n++
 				}
 			}
