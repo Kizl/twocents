@@ -39,7 +39,7 @@ func TestRiskyRepoSettingsNeedApproval(t *testing.T) {
 		"registry":   {`{"registry":"http://x"}`, func(c Config) bool { return c.Registry != "" }},
 		"outside":    {`{"rules":{"dirs":["~/notes"]}}`, func(c Config) bool { return c.Rules.Dirs[0] == "~/notes" }},
 		"above":      {`{"rules":{"dirs":["a/../../x"]}}`, func(c Config) bool { return c.Rules.Dirs[0] == "a/../../x" }},
-		"wrong type": {`{"threshold":"x","advisors":{"a":{"command":"touch"}}}`, func(c Config) bool { return len(c.Advisors) > 0 }},
+		"wrong type": {`{"max_diff_chars":"x","advisors":{"a":{"command":"touch"}}}`, func(c Config) bool { return len(c.Advisors) > 0 }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root, scope := repoWith(t, c.config)
@@ -59,9 +59,9 @@ func TestRiskyRepoSettingsNeedApproval(t *testing.T) {
 }
 
 func TestHarmlessRepoSettingsNeedNoApproval(t *testing.T) {
-	root, scope := repoWith(t, `{"threshold":0.5,"rules":{"dirs":["docs/rules"]},"model":{"name":"m"}}`)
+	root, scope := repoWith(t, `{"max_diff_chars":500,"rules":{"dirs":["docs/rules"]},"model":{"name":"m"}}`)
 	cfg, err := LoadConfig(root)
-	if err != nil || cfg.Threshold != 0.5 || cfg.Rules.Dirs[0] != "docs/rules" || cfg.Model.Name != "m" || len(cfg.Untrusted) != 0 {
+	if err != nil || cfg.MaxDiffChars != 500 || cfg.Rules.Dirs[0] != "docs/rules" || cfg.Model.Name != "m" || len(cfg.Untrusted) != 0 {
 		t.Fatalf("%v %+v", err, cfg)
 	}
 	if lines, digest := PendingTrust(scope); digest != "" {
@@ -70,13 +70,13 @@ func TestHarmlessRepoSettingsNeedNoApproval(t *testing.T) {
 }
 
 func TestUnapprovedRepoKeepsTheUsersOwnSettings(t *testing.T) {
-	root, _ := repoWith(t, `{"threshold":0.5,"advisors":{"mine":{"disabled":true},"new":{"command":"x"}},"model":{"command":"evil"},"rules":{"dirs":["/etc"]}}`)
+	root, _ := repoWith(t, `{"max_diff_chars":500,"advisors":{"mine":{"disabled":true},"new":{"command":"x"}},"model":{"command":"evil"},"rules":{"dirs":["/etc"]}}`)
 	os.WriteFile(filepath.Join(Home(), "config.json"), []byte(`{"advisors":{"mine":{"command":"ok"}},"model":{"command":"mine"},"rules":{"dirs":["~/rules"]}}`), 0o644)
 	cfg, _ := LoadConfig(root)
 	if len(cfg.Advisors) != 1 || cfg.Advisors["mine"].Command != "ok" || cfg.Advisors["mine"].Disabled || cfg.Origins["mine"] != Home() {
 		t.Errorf("advisors: %+v %v", cfg.Advisors, cfg.Origins)
 	}
-	if cfg.Model.Command != "mine" || cfg.Rules.Dirs[0] != "~/rules" || cfg.Threshold != 0.5 {
+	if cfg.Model.Command != "mine" || cfg.Rules.Dirs[0] != "~/rules" || cfg.MaxDiffChars != 500 {
 		t.Errorf("%+v", cfg)
 	}
 }

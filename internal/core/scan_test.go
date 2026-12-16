@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -197,19 +196,13 @@ func (g guide) Review(_ context.Context, ev Event) ([]Finding, error) {
 	return []Finding{{Kind: KindGuidance, Rule: "layout", Message: "for " + ev.Prompt, Fix: g.fix, Confidence: 0.9}}, nil
 }
 
-func TestGuidanceNeedsATaskAndAFix(t *testing.T) {
-	for fix, want := range map[string]bool{"split it": true, "": false} {
+func TestGuidanceIsPassedOnAsSent(t *testing.T) {
+	for _, fix := range []string{"split it", ""} {
 		root := t.TempDir()
 		e := NewEngine(BuiltinOnly(func(string, Config) []Advisor { return []Advisor{guide{fix}} }), nil)
-		os.WriteFile(filepath.Join(root, "a.go"), []byte("x\n"), 0o644)
-		e.FileChanged(root, "s", "a.go")
-		eventually(t, "done", func() bool { return e.Inflight() == 0 })
-		if out := e.Deliver(root, "s"); out != "" {
-			t.Fatalf("guidance on an edit: %s", out)
-		}
 		e.TaskClarified(root, root, "s", "a game lobby")
 		eventually(t, "done", func() bool { return e.Inflight() == 0 })
-		if out := e.Deliver(root, "s"); strings.Contains(out, "a game lobby") != want {
+		if out := e.Deliver(root, "s"); !strings.Contains(out, "a game lobby") {
 			t.Fatalf("fix %q: %q", fix, out)
 		}
 	}

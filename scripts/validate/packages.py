@@ -142,7 +142,7 @@ class Dev(Box):
             r = sh(["git", "clone", "-q", clone.repo, self.repo], self.dir)
             assert r.returncode == 0, r.stderr
         else:
-            self.write(".twocents/config.json", '{"rules": {"enabled": false}, "threshold": 0.6}')
+            self.write(".twocents/config.json", '{"rules": {"enabled": false}, "max_per_delivery": 3}')
             self.write("base.py", "x = 0\n")
             self.commit()
 
@@ -178,7 +178,7 @@ def lifecycle(out, host, kind):
     if rc:
         return
     cfg = a.json("config.json")
-    c("add keeps the rest of config.json", cfg.get("threshold") == 0.6 and kind in cfg["advisors"], cfg)
+    c("add keeps the rest of config.json", cfg.get("max_per_delivery") == 3 and kind in cfg["advisors"], cfg)
     got = a.says()
     c("the installed advisor reviews edits, with its published arguments", got == ["1.0.0-acme"], got)
     if kind == "npm":

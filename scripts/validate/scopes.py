@@ -55,6 +55,13 @@ class Repo(Box):
         self.settle()
         return sorted(f["rule"] for f in self.findings(f"s{n}"))
 
+    def told(self, where):
+        """How many findings the next tool call tells the agent about, for a fresh one-line file in `where`."""
+        n = next(count)
+        first = self.edit(f"{where}/f{n}.py", f"v{n} = old_web() + old_billing()\n", f"s{n}")[0]
+        self.settle()
+        return (first + self.tool(f"s{n}")[0]).count("\n- [")
+
     def events(self):
         return [json.loads(l) for l in self.tags.read_text().splitlines()]
 
@@ -102,14 +109,14 @@ def advisors(out):
 
 def settings(out):
     b = Repo(out)
-    b.user({"rules": {"enabled": False}, "threshold": 0.9, "advisors": {"a": b.adv("a")}})
+    b.user({"rules": {"enabled": False}, "max_per_delivery": 0, "advisors": {"a": b.adv("a")}})
     b.start()
-    got = [b.rules(".")]
-    b.scope(".", {"threshold": 0.5})
-    got.append(b.rules("."))
-    b.scope("services/billing", {"threshold": 0.95})
-    got += [b.rules("services/billing"), b.rules("services/web")]
-    check("thresholds layer: user, then repo, then package", got == [[], ["a"], [], ["a"]], got)
+    got = [b.told(".")]
+    b.scope(".", {"max_per_delivery": 5})
+    got.append(b.told("."))
+    b.scope("services/billing", {"max_per_delivery": 0})
+    got += [b.told("services/billing"), b.told("services/web")]
+    check("settings layer: the repo's over the user's. The attention budget is the session's, so a package can't change it", got == [0, 1, 1, 1], got)
     b.close()
 
 

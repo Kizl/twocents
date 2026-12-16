@@ -35,6 +35,8 @@ def review(ev):
             out.append(v("slow"))
         elif what == "hang":
             time.sleep(6)
+        elif what == "reqold":
+            out.append(v("reqold", evidence="old = 0", enforcement="required"))
         elif what == "req":
             out.append(v("req", enforcement="required", confidence=0.75))
         elif what == "adv":

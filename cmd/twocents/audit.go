@@ -23,7 +23,7 @@ const auditUsage = `usage:
   twocents audit [list]                        findings, what the agent was told, and what came of each
   twocents audit edits                         every reviewed edit, including the ones nobody flagged
   twocents audit show <id>                     the full story of a finding or an edit
-  twocents audit stats                         per rule: reviews, results, your verdicts
+  twocents audit stats [--by advisor]          per rule, or per advisor: reviews, results, your verdicts
   twocents audit label <finding> right|wrong [note...]
   twocents audit miss <edit> <rule> <line...>  a line that rule should have flagged
   twocents audit export                        your verdicts as eval cases (JSON Lines), for twocents eval
@@ -51,9 +51,9 @@ func auditCmd(args []string) {
 		labelMiss(dir, args[0], args[1], strings.Join(args[2:], " "))
 		return
 	}
-	flags, pos := parseArgs(args, map[string]bool{"since": true, "session": true, "rule": true})
+	flags, pos := parseArgs(args, map[string]bool{"since": true, "session": true, "rule": true, "by": true})
 	for k := range flags {
-		if !strings.Contains(" since session rule all json ", " "+k+" ") {
+		if !strings.Contains(" since session rule by all json ", " "+k+" ") {
 			log.Fatalf("unknown flag --%s\n%s", k, auditUsage)
 		}
 	}
@@ -174,7 +174,14 @@ func auditCmd(args []string) {
 				mine = append(mine, l)
 			}
 		}
-		st := audit.Stats(recs, mine)
+		st, first := audit.Stats(recs, mine), "RULE FILE"
+		switch last(flags, "by") {
+		case "advisor":
+			st, first = audit.AdvisorStats(recs, mine), "ADVISOR"
+		case "", "rule":
+		default:
+			log.Fatalf("--by takes advisor or rule\n%s", auditUsage)
+		}
 		var names []string
 		for k := range st {
 			if ruleMatches(k, last(flags, "rule")) {
@@ -194,7 +201,7 @@ func auditCmd(args []string) {
 			fmt.Println("no reviews" + where)
 			return
 		}
-		fmt.Printf("%-24s %7s %6s %6s %8s %8s | %6s %7s %5s | %5s %8s %6s %7s %4s | %s\n", "RULE FILE", "REVIEWS", "ERRORS", "AVG s", "TOKENS", "COST",
+		fmt.Printf("%-24s %7s %6s %6s %8s %8s | %6s %7s %5s | %5s %8s %6s %7s %4s | %s\n", first, "REVIEWS", "ERRORS", "AVG s", "TOKENS", "COST",
 			"RAISED", "DROPPED", "TOLD", "FIXED", "OVERRIDE", "NEARBY", "IGNORED", "OPEN", "YOUR VERDICTS")
 		for _, k := range names {
 			s, avg := st[k], "-"
@@ -436,13 +443,13 @@ func evalCmd(args []string) {
 					fmt.Printf("ERROR        %s: %v\n", c.ID, err)
 					return
 				}
-				// The same filters the engine applies before telling an agent.
+				// The same filters the rules advisor applies before passing a finding on.
 				flagged, added := map[string]core.Finding{}, addedLines(c.Diff)
 				said := "nothing"
 				for _, f := range found {
 					line, ok := core.QuotedLine(added, f.Evidence)
 					ev := strings.TrimSpace(line.Text)
-					if ok && f.Confidence >= cfg.Threshold {
+					if ok && f.Confidence >= cfg.Rules.Threshold {
 						flagged[ev] = f
 					} else if !ok {
 						said = fmt.Sprintf("dropped, the quoted line is not in the diff: %q", f.Evidence)
@@ -491,7 +498,7 @@ func evalCmd(args []string) {
 	}
 	sort.Strings(names)
 	failed := false
-	fmt.Printf("\n%d case(s) x %d, threshold %.2f\n%-24s %-18s %-18s %-7s %-7s %-12s %s\n", ran, n, cfg.Threshold, "RULE FILE", "CAUGHT", "FALSE ALARMS", "ERRORS", "AVG s", "COST/REVIEW", "MODEL")
+	fmt.Printf("\n%d case(s) x %d, threshold %.2f\n%-24s %-18s %-18s %-7s %-7s %-12s %s\n", ran, n, cfg.Rules.Threshold, "RULE FILE", "CAUGHT", "FALSE ALARMS", "ERRORS", "AVG s", "COST/REVIEW", "MODEL")
 	for _, k := range names {
 		t := total[k]
 		failed = failed || t.missed+t.falseAlarms+t.errs > 0

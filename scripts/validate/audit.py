@@ -98,13 +98,14 @@ def main(a):
     run("drop", ("g.py", "BADLY = 1\n"), ("h.py", "GHOST = 1\n"), ("i.py", "CRASH = 1\n"), ("j.py", "fine = 1\n"), ("k.txt", "BAD\n"))
     ids = {l.split()[4]: l for l in cli("audit", "edits", "--session", "drop").splitlines()}
     show = {f: cli("audit", "show", l.split()[0]) for f, l in ids.items()}
-    check("dropped findings keep their reason", "confidence below 0.70" in show["g.py"] and "not added by this edit" in show["h.py"], show)
+    check("what the rules advisor holds back is still in the model's reply", all("0 raised" in ids[f] for f in ("g.py", "h.py"))
+          and '"confidence": 0.3' in show["g.py"] and "not in the file" in show["h.py"], {f: (ids[f], show[f][-300:]) for f in ("g.py", "h.py")})
     check("a failed review is recorded, not silent", "model is down" in show["i.py"] and "ERROR" in ids["i.py"], ids)
     check("an edit nobody flagged is recorded", "0 raised  by: style" in ids["j.py"] and "[]" in show["j.py"], ids)
     check("so is one no rule applied to", "no reviewer applied" in ids["k.txt"], ids)
 
     stats = json.loads(cli("audit", "stats", "--json"))[0]
-    want = dict(Rule="style", Errors=1, Dropped=3, Told=6, Fixed=2, Overridden=1, Nearby=1, Ignored=2, Open=0)
+    want = dict(Rule="style", Errors=1, Dropped=1, Told=6, Fixed=2, Overridden=1, Nearby=1, Ignored=2, Open=0)
     check("stats add up", {k: stats[k] for k in want} == want, stats)
 
     # Verdicts become eval cases, and eval replays them.

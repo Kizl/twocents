@@ -49,11 +49,14 @@ def suite(out, http):
             return first + b.tool(sess)[0]
 
         c("a valid finding is delivered on the next tool call", rules_in(after("a.py", "a = 1  # EMIT ok\n", "ok")) == ["ok"])
-        c("confidence below threshold is dropped", not after("b.py", "b = 1  # EMIT lowconf\n", "low"))
-        c("evidence that was never added is dropped", not after("c.py", "c = 1  # EMIT madeup\n", "mad"))
-        c("suggestion pointing at a missing file is dropped", not after("d.py", "d = 1  # EMIT badref\n", "ref"))
-        c("each drop is explained in the log", all(s in b.log() for s in
-          ("chaos/lowconf: confidence 0.50", "chaos/madeup: evidence is not", "chaos/badref: ref no/such/file.py does not")))
+        c("a finding the advisor isn't sure of is delivered: that's its call", rules_in(after("b.py", "b = 1  # EMIT lowconf\n", "low")) == ["lowconf"])
+        c("a finding about a line that isn't in the file is not delivered", not after("c.py", "c = 1  # EMIT madeup\n", "mad"))
+        c("a suggestion is delivered with what it points to, checked or not", "see: no/such/file.py" in after("d.py", "d = 1  # EMIT badref\n", "ref"))
+        after("k.py", "old = 0\n", "old")
+        told = after("k.py", "old = 0\nk = 1  # EMIT reqold\n", "old")
+        stop = b.hook("stop", "old", stop_hook_active=False)[0]
+        c("a required finding about a line the edit didn't add arrives as advice, and doesn't hold the agent",
+          rules_in(told) == ["reqold"] and "(required)" not in told and not stop and "passed on as advice" in b.log(), f"{told[:120]} {stop[:80]}")
 
         got = rules_in(after("e.py", "e = 1  # EMIT twice\n", "dup"))
         again = after("e.py", "e = 1  # EMIT twice\nz = 2\ne = 1  # EMIT twice\n", "dup")  # same line added again

@@ -242,6 +242,7 @@ func (a *Advisor) Review(ctx context.Context, ev core.Event) ([]core.Finding, er
 				errs = append(errs, fmt.Sprintf("%s: %v", r.Name, err))
 				return
 			}
+			found = Keep(found, ev, a.cfg.Rules.Threshold)
 			for i := range found {
 				found[i].Enforcement = a.enforcement(r)
 			}
@@ -283,6 +284,19 @@ func Prompt(r Rule, ev core.Event) string {
 
 // Parse extracts findings from a model response, tolerating prose around the array.
 //
+// Keep is what a rule check passes on: findings the model is sure enough of, quoting a line the edit added.
+// The model's raw reply stays in the audit, so what it dropped can still be seen.
+func Keep(found []core.Finding, ev core.Event, threshold float64) []core.Finding {
+	var out []core.Finding
+	for _, f := range found {
+		if line, ok := core.QuotedLine(ev.Added, f.Evidence); ok && f.Confidence >= threshold {
+			f.Evidence = strings.TrimSpace(line.Text)
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // A reply it can't read is an error: it must not look like a clean review.
 func Parse(resp string) ([]core.Finding, error) {
 	i, j := strings.Index(resp, "["), strings.LastIndex(resp, "]")

@@ -595,58 +595,26 @@ func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Even
 		drop := func(reason string) {
 			e.auditFinding(p, ev, &f, reason)
 		}
-		if f.Confidence < sc.cfg.Threshold {
-			drop(fmt.Sprintf("confidence below %.2f", sc.cfg.Threshold))
-			e.logger.Printf("filtered %s/%s: confidence %.2f", a.Name(), f.Rule, f.Confidence)
-			continue
-		}
+		// What is worth saying is the advisor's call, and users keep the advisors that call it well. These checks
+		// are only the ones that need what twocents alone knows, or that keep a required finding from holding the
+		// agent for nothing.
 		switch f.Kind {
 		case KindViolation:
-			line, ok := QuotedLine(ev.Added, f.Evidence)
-			if ev.Type != EventFileChanged || !ok {
-				drop("quoted line was not added by this edit")
-				e.logger.Printf("filtered %s/%s: evidence is not an added line", a.Name(), f.Rule)
-				continue
+			if line, ok := QuotedLine(ev.Added, f.Evidence); ok && ev.Type == EventFileChanged {
+				f.Evidence, f.Line = strings.TrimSpace(line.Text), line.Line
+			} else if f.Enforcement == Required {
+				// A required finding keeps the agent from stopping, so it must point at code this edit wrote.
+				f.Enforcement = Advisory
+				e.logger.Printf("%s/%s: required, but it doesn't quote a line this edit added; passed on as advice", a.Name(), f.Rule)
 			}
-			f.Evidence = strings.TrimSpace(line.Text)
-			if allows(f.Evidence, f.Rule) || status(p.root, &f) == StateOverridden {
+			if f.Evidence != "" && (allows(f.Evidence, f.Rule) || status(p.root, &f) == StateOverridden) {
 				drop("line already carries an allow marker")
 				continue
 			}
-			f.Line = line.Line
 			if f.Enforcement != Required {
 				f.Enforcement = Advisory
 			}
-		case KindSuggestion, KindContext:
-			if !web && (f.Ref == "" || strings.HasPrefix(f.Ref, "..") || filepath.IsAbs(f.Ref)) {
-				drop("needs a file in this repo, or an https link, to point to")
-				e.logger.Printf("filtered %s/%s: %s needs a repo-relative ref or an https link", a.Name(), f.Rule, f.Kind)
-				continue
-			}
-			if _, err := os.Stat(filepath.Join(p.root, f.Ref)); !web && err != nil {
-				drop("the file it points to does not exist")
-				e.logger.Printf("filtered %s/%s: ref %s does not exist", a.Name(), f.Rule, f.Ref)
-				continue
-			}
-			f.Enforcement, f.Line = Advisory, 0
-		case KindGuidance:
-			if ev.Type == EventFileChanged || f.Fix == "" {
-				drop("guidance answers a task, and says what to do")
-				e.logger.Printf("filtered %s/%s: guidance needs a task and a fix", a.Name(), f.Rule)
-				continue
-			}
-			f.Ref, f.Enforcement, f.Line = "", Advisory, 0
-		case KindAnswer:
-			if ev.Type != EventConsult {
-				drop("an answer, but nobody asked")
-				e.logger.Printf("filtered %s/%s: answers are only for consult", a.Name(), f.Rule)
-				continue
-			}
-			if f.Ref != "" && !web {
-				if _, err := os.Stat(filepath.Join(p.root, f.Ref)); err != nil || strings.HasPrefix(f.Ref, "..") {
-					f.Ref = "" // keep the answer, drop a reference we can't verify
-				}
-			}
+		case KindSuggestion, KindContext, KindGuidance, KindAnswer:
 			f.Enforcement, f.Line = Advisory, 0
 		default:
 			drop("unknown kind")
@@ -733,8 +701,8 @@ func allows(line, rule string) bool {
 
 // status re-checks a finding against the file as it is now.
 func status(root string, f *Finding) string {
-	if f.Kind != KindViolation {
-		return "open"
+	if f.Kind != KindViolation || f.Evidence == "" {
+		return "open" // nothing to look for: it stays until delivered once
 	}
 	b, err := os.ReadFile(filepath.Join(root, f.File))
 	if err != nil {

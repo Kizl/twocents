@@ -19,7 +19,7 @@ func TestUserAndRepoConfigLayering(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("TWOCENTS_HOME", home)
 	os.WriteFile(filepath.Join(home, "config.json"), []byte(`{
-		"threshold": 0.8,
+		"max_diff_chars": 800, "rules": {"threshold": 0.9},
 		"advisors": {"watcher": {"url": "http://127.0.0.1:9000/mcp"}, "shared": {"command": "user-version"}}}`), 0o644)
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, ".twocents"), 0o755)
@@ -33,7 +33,7 @@ func TestUserAndRepoConfigLayering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Threshold != 0.8 || cfg.MaxPerDelivery != 2 || cfg.StopWaitSeconds != 90 {
+	if cfg.MaxDiffChars != 800 || cfg.Rules.Threshold != 0.9 || len(cfg.Rules.Dirs) != 2 || cfg.MaxPerDelivery != 2 || cfg.StopWaitSeconds != 90 {
 		t.Fatalf("scalar layering wrong: %+v", cfg)
 	}
 	if len(cfg.Advisors) != 3 || cfg.Advisors["shared"].Command != "repo-version" {

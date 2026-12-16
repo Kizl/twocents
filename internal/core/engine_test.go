@@ -21,10 +21,7 @@ func (f *fakeAdvisor) Name() string     { return "fake" }
 func (f *fakeAdvisor) Events() []string { return []string{EventFileChanged} }
 func (f *fakeAdvisor) Review(ctx context.Context, ev Event) ([]Finding, error) {
 	time.Sleep(f.delay)
-	out := []Finding{
-		{Rule: "bad", Evidence: "not an added line", Confidence: 0.99},
-		{Rule: "bad", Evidence: "x", Confidence: 0.1},
-	}
+	var out []Finding
 	for _, l := range ev.Added {
 		if strings.Contains(l.Text, "BAD") {
 			enf := Advisory
@@ -168,6 +165,52 @@ func TestRequiredReRaisedOnceThenOverride(t *testing.T) {
 	}
 }
 
+// claimAdvisor makes the claims the engine no longer judges: one it isn't sure of, and required ones that quote
+// lines this edit didn't add.
+type claimAdvisor struct{}
+
+func (claimAdvisor) Name() string     { return "claim" }
+func (claimAdvisor) Events() []string { return []string{EventFileChanged} }
+func (claimAdvisor) Review(ctx context.Context, ev Event) ([]Finding, error) {
+	if len(ev.Added) != 1 || ev.Added[0].Text != "new = 1" {
+		return nil, nil // only the second edit, which adds one line
+	}
+	return []Finding{
+		{Rule: "unsure", Evidence: ev.Added[0].Text, Message: "maybe", Confidence: 0.1},
+		{Rule: "old", Evidence: "keep = 0", Message: "old line", Confidence: 0.9, Enforcement: Required},
+		{Rule: "made-up", Evidence: "nowhere()", Message: "made up", Confidence: 0.9, Enforcement: Required},
+	}, nil
+}
+
+func TestTheAdvisorDecidesWhatIsWorthSaying(t *testing.T) {
+	root := t.TempDir()
+	os.WriteFile(filepath.Join(root, "a.py"), []byte("keep = 0\n"), 0o644)
+	e := NewEngine(BuiltinOnly(func(string, Config) []Advisor { return []Advisor{claimAdvisor{}} }), log.New(io.Discard, "", 0))
+	e.Deliver(root, "s")
+	e.FileChanged(root, "s", filepath.Join(root, "a.py"))
+	for i := 0; i < 100 && e.Inflight() > 0; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	os.WriteFile(filepath.Join(root, "a.py"), []byte("keep = 0\nnew = 1\n"), 0o644)
+	e.FileChanged(root, "s", filepath.Join(root, "a.py"))
+	for i := 0; i < 100 && e.Inflight() > 0; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	out := e.Deliver(root, "s")
+	if !strings.Contains(out, "maybe") || !strings.Contains(out, "old line") {
+		t.Fatalf("a low confidence note and one about an old line are the advisor's call: %q", out)
+	}
+	if strings.Contains(out, "made up") {
+		t.Fatalf("a note quoting a line that isn't in the file is stale: %q", out)
+	}
+	if strings.Contains(out, "(required)") {
+		t.Fatalf("required needs a line this edit added: %q", out)
+	}
+	if out := e.Stop(root, "s", false); out != "" {
+		t.Fatalf("an old line must not hold the agent: %q", out)
+	}
+}
+
 func TestAttentionBudget(t *testing.T) {
 	f := newFixture(t, 0)
 	var sb strings.Builder
@@ -227,8 +270,8 @@ func TestTaskStartedSuggestion(t *testing.T) {
 	if !strings.Contains(out, "note(s) for your current work") || !strings.Contains(out, "see: canonical.py") {
 		t.Fatalf("expected suggestion: %q", out)
 	}
-	if strings.Contains(out, "ghost") || strings.Contains(out, "abs") {
-		t.Fatalf("unverifiable refs leaked: %q", out)
+	if !strings.Contains(out, "see: does/not/exist.py") || !strings.Contains(out, "see: /etc/passwd") {
+		t.Fatalf("what an advisor points to is its own call, and passed on as it is: %q", out)
 	}
 	if again := e.TaskStarted(root, root, "s", "another api call"); again != "" {
 		t.Fatalf("suggestion repeated within session: %q", again)
@@ -281,8 +324,8 @@ func TestConsultAndContextSharedRouteToActiveSession(t *testing.T) {
 	if !strings.Contains(out, "Use Client for HTTP calls") || !strings.Contains(out, "see: canonical.py") {
 		t.Fatalf("consult answer missing: %q", out)
 	}
-	if !strings.Contains(out, "see the wiki") || strings.Contains(out, "nope.md") {
-		t.Fatalf("answer with unverifiable ref should keep text, drop ref: %q", out)
+	if !strings.Contains(out, "see the wiki") || !strings.Contains(out, "see: nope.md") {
+		t.Fatalf("answers are passed on with what they point to: %q", out)
 	}
 	if n := e.ContextShared(root, root, "", "moving retry logic into fetch"); n != 1 {
 		t.Fatalf("context shared with %d advisors", n)

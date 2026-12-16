@@ -7,8 +7,10 @@
 2. **Advisors never talk to the agent, and never watch it.** They receive events from
    the core and return findings to it. The core alone decides what reaches the agent,
    and when.
-3. **Concrete or silent.** Every finding has to quote an added line that still exists.
-   Delivery has an attention budget.
+3. **Advisors judge, users choose.** Each advisor decides what is worth saying; the audit
+   shows users how each one does, so they keep the good ones. The core checks only what it
+   alone knows: whether a finding's line still exists, whether it was already delivered, and
+   the attention budget across advisors. A required finding must quote an added line.
 4. **Disagree openly.** Every finding is resolved, overridden with a visible marker, or
    still open. Silently ignoring a required finding is not an available outcome.
 5. **Fail open.** If twocents breaks, the agent keeps working without it.
@@ -26,7 +28,7 @@ harness ──▶ adapter ──▶ core engine ──▶ advisors
 |---|---|---|
 | Hook shim | `internal/hookshim` | `twocents hook claude <event>`: forwards stdin to the server, prints the reply, auto-starts the server, exits 0 even on errors (2 only to wake the agent) |
 | Server | `internal/server` | unix socket (0600, one per user), one flock'd instance, idle exit, adapter routes |
-| Engine | `internal/core` | diffs against snapshots or git HEAD; event dispatch; filtering; dedupe; finding lifecycle; delivery budget; Stop logic |
+| Engine | `internal/core` | diffs against snapshots or git HEAD; event dispatch; dedupe; finding lifecycle; delivery budget; Stop logic |
 | Rules advisor | `internal/advisor/rules` | reads rule files on every event; one model call per applicable rule file, in parallel |
 | Model | `internal/model` | Anthropic Messages API (gateway-aware), Claude Code, or your own command; reports tokens and cost |
 | Connect | `internal/connect` | idempotent edits to the harness's settings file |

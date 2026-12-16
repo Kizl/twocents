@@ -71,7 +71,7 @@ func Stories(recs []Record, labels []Label) []*Story {
 // RuleStats summarizes one rule.
 type RuleStats struct {
 	Rule                                                string
-	Reviews, Errors                                     int // model calls; built-in rules only
+	Reviews, Errors                                     int // per rule: model calls of built-in rules. Per advisor: reviews
 	Millis                                              int64
 	Tokens                                              int
 	CostUSD                                             float64 // of the calls that reported one
@@ -82,10 +82,22 @@ type RuleStats struct {
 
 // Stats summarizes recs per rule file (the part of a rule id before "/").
 func Stats(recs []Record, labels []Label) map[string]*RuleStats {
+	return stats(recs, labels, false)
+}
+
+// AdvisorStats summarizes recs per advisor, so users can see which advisors earn their place. A review is one
+// look at one event, however many model calls it took.
+func AdvisorStats(recs []Record, labels []Label) map[string]*RuleStats {
+	return stats(recs, labels, true)
+}
+
+func stats(recs []Record, labels []Label, byAdvisor bool) map[string]*RuleStats {
 	out := map[string]*RuleStats{}
 	at := func(advisor, rule string) *RuleStats {
 		k := RuleFile(rule)
-		if advisor != "rules" {
+		if byAdvisor {
+			k = advisor
+		} else if advisor != "rules" {
 			k = advisor + ":" + k
 		}
 		if out[k] == nil {
@@ -96,6 +108,19 @@ func Stats(recs []Record, labels []Label) map[string]*RuleStats {
 	for _, r := range recs {
 		switch r.Type {
 		case TReview:
+			if byAdvisor {
+				s := at(r.Advisor, "")
+				s.Reviews++
+				s.Millis += r.Millis
+				if r.Error != "" {
+					s.Errors++
+				}
+				for _, c := range r.Calls {
+					s.Tokens += c.InTokens + c.OutTokens
+					s.CostUSD += c.CostUSD
+				}
+				continue
+			}
 			for _, c := range r.Calls {
 				s := at(r.Advisor, c.Rule)
 				s.Reviews++

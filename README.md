@@ -63,13 +63,15 @@ allowed, or it will flag equivalent code.
 
 ## What reaches the agent
 
-A finding is delivered only if:
+Each advisor decides what is worth saying, and you decide which advisors to keep: `twocents audit stats --by advisor`
+shows how often each one spoke, and what came of it. twocents only checks what it alone can know:
 
-- its confidence is ≥ `threshold` (0.7)
-- it quotes a line that was actually **added** (so made-up findings are dropped)
-- that line is **still in the file** at delivery time (so stale findings are dropped)
+- the line a finding quotes is **still in the file** at delivery time, so findings about code that's gone are dropped
 - it hasn't already been delivered this session
-- it fits the **attention budget** (5 per tool call, required findings first)
+- it fits the **attention budget**: at most 5 per tool call (`max_per_delivery`), required findings first
+- a **required** finding, which keeps the agent from stopping, quotes a line the edit **added**. One that doesn't is passed on as advice
+
+The built-in rules also pass on only findings that quote an added line, at a confidence of at least `rules.threshold` (0.7).
 
 Messages explain themselves, so you don't need to change AGENTS.md or CLAUDE.md.
 
@@ -165,12 +167,15 @@ or the pinned packages change. Advisors you add yourself with `twocents add` are
 
 ## Advice an agent can receive
 
-| Kind | Must be grounded in | When |
+| Kind | Points to | When |
 |---|---|---|
-| `violation` | a line the agent just added, quoted exactly | next tool call; required ones are raised again at Stop |
-| `suggestion` | a file that exists, e.g. a canonical example | before coding (task start) or the next tool call |
-| `context` | a file that exists | lowest priority in the attention budget |
-| `guidance` | the task itself: there may be no file yet, so it must say what to do | when a task starts, or the user answers a question about it |
+| `violation` | a line in the file, quoted exactly; for a required one, a line the agent just added | next tool call; required ones are raised again at Stop |
+| `suggestion` | a file, e.g. a canonical example, or an https link | before coding (task start) or the next tool call |
+| `context` | a file or an https link | lowest priority in the attention budget |
+| `guidance` | the task itself: there may be no file yet, so it should say what to do | when a task starts, or the user answers a question about it |
+| `answer` | anything that helps | when the agent asks with `consult` |
+
+twocents doesn't check that a file or link is real. That is the advisor's job.
 
 ## Adding advisors
 
@@ -359,10 +364,9 @@ jobs:
 
 ```json
 {
-  "threshold": 0.7,
   "max_per_delivery": 5,
   "stop_wait_seconds": 90,
-  "rules": { "dirs": [".twocents/rules", ".claude/skills"], "default_enforcement": "advisory" },
+  "rules": { "dirs": [".twocents/rules", ".claude/skills"], "default_enforcement": "advisory", "threshold": 0.7 },
   "model": { "provider": "auto", "name": "claude-haiku-5-5" }
 }
 ```

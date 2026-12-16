@@ -13,7 +13,6 @@ import (
 // .twocents/config.json and any nested .twocents/ folders on the way to
 // the edited file. Every field is optional.
 type Config struct {
-	Threshold       float64     `json:"threshold"`          // min confidence to deliver
 	MaxParallel     int         `json:"max_parallel"`       // concurrent advisor calls per project
 	MaxPerDelivery  int         `json:"max_per_delivery"`   // attention budget per tool call
 	StopWaitSeconds int         `json:"stop_wait_seconds"`  // how long Stop waits for in-flight reviews
@@ -62,6 +61,7 @@ type RulesConfig struct {
 	Dirs               []string `json:"dirs"` // relative to repo, or absolute / ~
 	MaxRulesPerEvent   int      `json:"max_rules_per_event"`
 	DefaultEnforcement string   `json:"default_enforcement"`
+	Threshold          float64  `json:"threshold"` // the least confidence a rule finding needs to be passed on
 }
 
 // ModelConfig selects how LLM advisors reach a model.
@@ -100,7 +100,6 @@ func (a AdvisorConfig) Shares(kind string) bool {
 // DefaultConfig returns the built-in defaults.
 func DefaultConfig() Config {
 	return Config{
-		Threshold:       0.7,
 		MaxParallel:     4,
 		MaxPerDelivery:  5,
 		StopWaitSeconds: 90,
@@ -111,6 +110,7 @@ func DefaultConfig() Config {
 			Dirs:               []string{".twocents/rules", ".claude/skills"},
 			MaxRulesPerEvent:   8,
 			DefaultEnforcement: Advisory,
+			Threshold:          0.7,
 		},
 		Audit: AuditConfig{KeepDays: 90},
 		Model: ModelConfig{
