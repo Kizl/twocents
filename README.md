@@ -36,12 +36,15 @@ required rules       ◀── the agent waits for these, and must fix or declin
 
 ## Why twocents
 
-Skills have two basic problems. First, they aren't applied consistently: the agent
-decides whether to load a skill and how closely to follow it, so the same guidance
-gets used on one change and forgotten on the next. Second, there's no feedback loop.
-You can't easily tell whether a skill helped, was ignored, or got in the way, so it
-never improves. Software factories solved both problems. Every change goes through
-the same checks, and the results are recorded, so the checks can be improved over time.
+Skills have two problems when they're used as rules. First, they aren't applied
+consistently: the agent decides whether to load a skill and how closely to follow it,
+so the same guidance gets used on one change and forgotten on the next. Loading on
+demand is a fair trade, since it keeps the agent's context small, but it means nothing
+guarantees the check happens. Second, there's no feedback from real use. Evals can
+test a skill offline, but nothing records whether it helped, was ignored, or got in
+the way in an actual session, so improving it is guesswork. Software factories solved
+both problems. Every change goes through the same checks, and the results are
+recorded, so the checks can be improved over time.
 
 I don't think those benefits should only exist in software factories. A lot of
 tooling works better on your own machine, against your own checkout, inside the
