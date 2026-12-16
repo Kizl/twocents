@@ -41,7 +41,7 @@ decides whether to load a skill and how closely to follow it, so the same guidan
 gets used on one change and forgotten on the next. Second, there's no feedback loop.
 You can't easily tell whether a skill helped, was ignored, or got in the way, so it
 never improves. Software factories solved both problems. Every change goes through
-the same checks, and the results are recorded, so the checks get better over time.
+the same checks, and the results are recorded, so the checks can be improved over time.
 
 I don't think those benefits should only exist in software factories. A lot of
 tooling works better on your own machine, against your own checkout, inside the
@@ -49,17 +49,17 @@ session you're already driving, and some of it may always work better there.
 
 Factories are also rigid. They usually build software as a graph or pipeline of
 checks, and each step runs in its own separate context. I'm curious whether those
-steps could do better in a shared workspace. In that setup, each advisor keeps its
-own context and watches the work as it happens. Advisors help a principal agent that
-is driving toward a goal, rather than grading its output after the fact.
+steps could do better in a shared workspace. In that setup, each advisor can keep its
+own context and watch the work as it happens. Advisors help a principal agent that
+is driving toward a goal while it works, instead of grading the result once it's done.
 
 twocents is an experiment in that direction:
 
 - **Advisors run on every edit,** not only when the agent remembers to call them.
-- **Every finding's outcome is recorded:** resolved, declined with a reason, or
-  ignored. That shows which advisors earn their place.
+- **Every finding's outcome is recorded:** fixed, declined with a reason, or left in
+  place. That shows which advisors earn their place.
 - **Advisors only send messages.** The principal agent stays in charge, and it can
-  push back over the same channel.
+  decline a finding, with its reason recorded.
 
 ## Quick start (Claude Code / Cursor)
 
