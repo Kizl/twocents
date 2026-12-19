@@ -22,7 +22,10 @@ import (
 
 // Timeouts per event; Stop may wait for in-flight reviews.
 var timeouts = map[string]time.Duration{"pre-tool-use": 3 * time.Second, "post-tool-use": 8 * time.Second, "user-prompt-submit": 8 * time.Second, "stop": 115 * time.Second,
-	"stop-required": 115 * time.Second, "stop-rest": 115 * time.Second}
+	"stop-required": 115 * time.Second, "stop-rest": 115 * time.Second, "session-start": 3 * time.Second, "session-end": 2 * time.Second}
+
+// Events not worth starting the server for: a server that isn't running has nothing to tell anyone about them.
+var noStart = map[string]bool{"session-end": true}
 
 // Run handles `twocents hook <dialect> <event>`. It returns the exit
 // code: 0 even on errors, so the harness never treats twocents as a failed
@@ -49,6 +52,9 @@ func Run(dialect, event string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	url := fmt.Sprintf("http://twocents/v1/hook/%s/%s", dialect, event)
 	resp, err := client.Post(url, "application/json", bytes.NewReader(body))
+	if err != nil && noStart[event] {
+		return 0
+	}
 	if err != nil {
 		// Server not running: start it, then retry briefly so this edit isn't lost.
 		if startErr := startServer(); startErr != nil {

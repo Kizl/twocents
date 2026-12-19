@@ -85,6 +85,8 @@ type claudePayload struct {
 	ToolName       string `json:"tool_name"`
 	StopHookActive bool   `json:"stop_hook_active"`
 	Prompt         string `json:"prompt"`
+	Source         string `json:"source"` // SessionStart: startup, resume, clear or compact
+	Reason         string `json:"reason"` // SessionEnd: clear, logout, prompt_input_exit or other
 	ToolInput      struct {
 		FilePath     string `json:"file_path"`
 		NotebookPath string `json:"notebook_path"`
@@ -172,6 +174,14 @@ func (s *Server) claudeHook(w http.ResponseWriter, r *http.Request) {
 		// Only bookkeeping: remember which session this tool call belongs to, so
 		// the driving agent's MCP tools can be routed by tool-use id. Never blocks.
 		s.Engine.ToolUseStarted(p.ToolUseID, p.SessionID)
+	case "session-start":
+		change := map[string]string{"resume": core.LifecycleResumed, "compact": core.LifecycleCompacted}[p.Source]
+		if change == "" {
+			change = core.LifecycleStarted // startup, clear, or a source this version doesn't know
+		}
+		s.Engine.SessionChanged(root, p.Cwd, p.SessionID, change, p.Source)
+	case "session-end":
+		s.Engine.SessionChanged(root, p.Cwd, p.SessionID, core.LifecycleEnded, p.Reason)
 	case "post-tool-use":
 		if editTools[p.ToolName] {
 			path := p.ToolInput.FilePath

@@ -66,6 +66,9 @@ func Claude(settingsPath, exe string, remove bool) error {
 			list, _ := hooks[event].([]any)
 			hooks[event] = append(list, g)
 		}
+		// Advisors hear when a session starts, resumes, is compacted or ends, to manage what they remember of it.
+		add("SessionStart", "", "session-start", 5, false)
+		add("SessionEnd", "", "session-end", 5, false)
 		add("UserPromptSubmit", "", "user-prompt-submit", 10, false)
 		// Only for our own MCP tools: lets their calls be routed to the right session.
 		add("PreToolUse", "mcp__twocents__.*", "pre-tool-use", 5, false)

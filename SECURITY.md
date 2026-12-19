@@ -60,6 +60,10 @@ enforces that: what it writes is its judgment, and every reply is kept in your l
 raised the finding that it was declined, if it subscribes to `finding_outcome`. The agent's reason
 goes with it only if you've given that advisor `"context"` consent; it is always kept in your local audit.
 
+**Session changes.** `session_changed` needs no consent: it holds the session id, whether the session started,
+resumed, was compacted or ended, and Claude Code's one-word reason (such as `clear` or `logout`). No request, code or
+text from the agent goes with it.
+
 **Failure behavior.** Every error path exits 0 and prints nothing, so a broken twocents
 never blocks the agent.
 

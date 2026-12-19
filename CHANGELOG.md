@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **`session_changed`:** a new event. twocents now installs SessionStart and SessionEnd hooks (rerun
+  `twocents connect claude`), and tells advisors when the agent's session starts (`reason: clear` after `/clear`),
+  resumes, is compacted or ends, as `lifecycle: {change, reason}`. Advisors use it to manage what they remember of
+  each session. A new or resumed session is announced to every subscribed advisor; compaction and the end only to
+  advisors already sent events from the session. It carries no content and needs no consent. twocents announces it
+  as the `lifecycle` capability. Python and Go SDKs: `Lifecycle`.
+
 ## 0.7.0 (2026-12-19)
 
 Install it with `go install github.com/Kizl/twocents/cmd/twocents@v0.7.0`.

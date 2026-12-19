@@ -63,6 +63,19 @@ const (
 	// return is your answer, given straight back to the agent. Sent only to you, under that finding's session; it
 	// needs no consent, since the agent wrote it for you. Check Speaker.Supports(session, "reply").
 	Reply = "reply"
+	// SessionChanged: the driving agent's session started, resumed, was compacted or ended; Lifecycle says which.
+	// Use it to decide what to keep or forget of the session. It carries no content and needs no consent. started
+	// and resumed are sent to every subscribed advisor; compacted and ended only if you were sent events from the
+	// session. Check Speaker.Supports(session, "lifecycle").
+	SessionChanged = "session_changed"
+)
+
+// Lifecycle changes, for SessionChanged.
+const (
+	Started   = "started"   // a new conversation; Reason "clear" if the user cleared the last one
+	Resumed   = "resumed"   // an earlier conversation is back, with what it knew
+	Compacted = "compacted" // the agent's history was summarized: what you told it earlier may be gone from it
+	Ended     = "ended"     // it closed; it may still be resumed later
 )
 
 // Event is what twocents sends to an advisor.
@@ -78,6 +91,15 @@ type Event struct {
 	Question string      `json:"question,omitempty"`
 	Outcome  *Outcome    `json:"outcome,omitempty"` // FindingOutcome only
 	Reply    *ReplyTo    `json:"reply,omitempty"`   // Reply only
+	// SessionChanged only
+	Lifecycle *Lifecycle `json:"lifecycle,omitempty"`
+}
+
+// Lifecycle is a change in the driving agent's session. Reason is the harness's own word for it, if it gave one:
+// startup, clear, resume or compact when a session starts; clear, logout, prompt_input_exit or other when it ends.
+type Lifecycle struct {
+	Change string `json:"change"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // ReplyTo is the driving agent answering one of your findings or notes.
@@ -123,8 +145,8 @@ type Speaker struct {
 }
 
 // Supports reports whether the twocents that sent session's events said it supports feature: "advice", "status",
-// "outcomes", "wait_for_advice" (the agent can wait for advisors still working) or "reply" (the agent can answer
-// one of your findings, as a Reply event). Over HTTP it is known once that twocents has sent an event for session.
+// "outcomes", "wait_for_advice" (the agent can wait for advisors still working), "reply" (the agent can answer
+// one of your findings, as a Reply event) or "lifecycle" (SessionChanged events are sent). Over HTTP it is known once that twocents has sent an event for session.
 func (s *Speaker) Supports(session, feature string) bool {
 	if s == nil || s.host == nil {
 		return false

@@ -22,6 +22,10 @@ const (
 	// The driving agent replied to one finding or note (reply tool). Sent only to the advisor that raised it, under
 	// the finding's session. It needs no consent: the agent wrote it for that advisor. Advice sent back is the answer.
 	EventReply = "reply"
+	// The driving agent's session started, resumed, was compacted or ended (Lifecycle says which). It carries no
+	// content, so it needs no consent. started and resumed go to every subscribed advisor in scope; compacted and
+	// ended only to those already sent events from the session. What to keep or forget is each advisor's call.
+	EventSessionChanged = "session_changed"
 	// What came of a finding the advisor raised: fixed, declined, nearby, ignored or reopened. Sent only to that
 	// advisor, if it subscribes. It never holds the agent at Stop, and advice sent in reply counts as unasked.
 	EventOutcome = audit.OutcomeEvent
@@ -58,6 +62,23 @@ type Event struct {
 	Question string      `json:"question,omitempty"` // consult only
 	Outcome  *Outcome    `json:"outcome,omitempty"`  // finding_outcome only
 	Reply    *Reply      `json:"reply,omitempty"`    // reply only
+	// session_changed only
+	Lifecycle *Lifecycle `json:"lifecycle,omitempty"`
+}
+
+// What happened to a session, for session_changed.
+const (
+	LifecycleStarted   = "started"   // a new conversation; Reason "clear" if the user cleared the last one
+	LifecycleResumed   = "resumed"   // an earlier conversation is back, with what it knew
+	LifecycleCompacted = "compacted" // the agent's history was summarized: earlier advice may no longer be in it
+	LifecycleEnded     = "ended"     // it closed; it may still be resumed later
+)
+
+// Lifecycle is a change in the driving agent's session. Reason is the harness's own word for it, when it gives one
+// (startup, clear, resume, compact; for ended: clear, logout, prompt_input_exit, other).
+type Lifecycle struct {
+	Change string `json:"change"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // Reply is the driving agent answering one finding, as sent to the advisor that raised it. File is the event's.
@@ -172,9 +193,11 @@ var Version = "dev"
 // Capabilities is what twocents tells advisors it supports when they connect, under capabilities.experimental.twocents:
 // advice and status (an advisor may speak unasked, and say it's working), outcomes (finding_outcome events), and
 // wait_for_advice (the agent has a tool to wait for working advisors, so an advisor may ask it to), and reply (the
-// agent can answer one finding or note, and the advisor that raised it gets a reply event).
+// agent can answer one finding or note, and the advisor that raised it gets a reply event), and lifecycle
+// (session_changed events are sent when the harness reports them).
 var Capabilities = map[string]any{"advice": map[string]any{}, "status": map[string]any{}, "outcomes": map[string]any{},
-	"wait_for_advice": map[string]any{}, "reply": map[string]any{}}
+	"wait_for_advice": map[string]any{}, "reply": map[string]any{},
+	"lifecycle": map[string]any{}}
 
 type Push struct {
 	Session string

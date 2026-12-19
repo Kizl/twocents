@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Kizl/twocents/internal/core"
 )
@@ -164,6 +165,57 @@ func TestAnswersReadsWhatTheUserChose(t *testing.T) {
 	for _, none := range []string{`"The user declined"`, `{}`, ``, `[1]`, `{"questions":[{"question":"a"}]}`} {
 		if got := answers(json.RawMessage(none)); got != "" {
 			t.Errorf("%s: got %q", none, got)
+		}
+	}
+}
+
+type lifecycleAdvisor struct{ got chan core.Lifecycle }
+
+func (lifecycleAdvisor) Name() string     { return "memory" }
+func (lifecycleAdvisor) Events() []string { return []string{core.EventSessionChanged} }
+func (a lifecycleAdvisor) Review(_ context.Context, ev core.Event) ([]core.Finding, error) {
+	a.got <- *ev.Lifecycle
+	return nil, nil
+}
+
+// SessionStart's source and SessionEnd's reason become a session_changed event.
+func TestSessionHooksBecomeLifecycleEvents(t *testing.T) {
+	root, a := t.TempDir(), lifecycleAdvisor{make(chan core.Lifecycle, 9)}
+	e := core.NewEngine(core.BuiltinOnly(func(string, core.Config) []core.Advisor { return []core.Advisor{a} }),
+		log.New(io.Discard, "", 0))
+	srv := httptest.NewServer((&Server{Engine: e, Log: log.New(io.Discard, "", 0)}).Handler())
+	defer srv.Close()
+	hook := func(event string, payload map[string]any) {
+		raw, _ := json.Marshal(payload)
+		b, _ := json.Marshal(HookRequest{ProjectDir: root, Payload: raw})
+		resp, err := http.Post(srv.URL+"/v1/hook/claude/"+event, "application/json", bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 || strings.Contains(string(out), "block") {
+			t.Fatalf("%s: %d %s", event, resp.StatusCode, out)
+		}
+	}
+	want := []core.Lifecycle{{Change: "started", Reason: "startup"}, {Change: "started", Reason: "clear"},
+		{Change: "resumed", Reason: "resume"}, {Change: "compacted", Reason: "compact"}, {Change: "ended", Reason: "logout"}}
+	for _, source := range []string{"startup", "clear", "resume", "compact"} {
+		hook("session-start", map[string]any{"session_id": "s", "cwd": root, "source": source})
+	}
+	hook("session-end", map[string]any{"session_id": "s", "cwd": root, "reason": "logout"})
+	got := map[core.Lifecycle]bool{} // each hook dispatches in the background, so they may arrive in any order
+	for range want {
+		select {
+		case l := <-a.got:
+			got[l] = true
+		case <-time.After(5 * time.Second):
+			t.Fatalf("only %d of %d events arrived: %v", len(got), len(want), got)
+		}
+	}
+	for _, w := range want {
+		if !got[w] {
+			t.Fatalf("missing %+v; got %v", w, got)
 		}
 	}
 }

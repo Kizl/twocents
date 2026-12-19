@@ -44,6 +44,12 @@ harness ──▶ adapter ──▶ core engine ──▶ advisors
 
 ## Event flow (hook mode)
 
+0. **SessionStart / SessionEnd**: the engine sends `session_changed` with `lifecycle: {change, reason}`. SessionStart's
+   source maps `startup` and `clear` to `started`, `resume` to `resumed`, `compact` to `compacted`; SessionEnd is
+   `ended`, with its reason. `started` and `resumed` go to every subscribed advisor in the session's chain;
+   `compacted` and `ended` only to advisors the session has already sent events to, so an unknown session's end
+   sets up nothing. SessionEnd never starts the server, and an ended session stops being the fallback for unrouted
+   agent tool calls. Neither hook waits for advisors or prints anything.
 1. **PostToolUse(Edit/Write)**: the engine diffs the file against its last snapshot
    (git HEAD the first time), updates the snapshot, and sends `file_changed` to
    subscribed advisors **in the background**. The hook returns in milliseconds.
@@ -152,7 +158,7 @@ An external advisor is an MCP server (stdio) with one tool, `review`:
 - **Speaking unasked:** the advisor sends `notifications/twocents/advice` with
   `{"session", "advice": [Advice]}`, where Advice may add `"file"`, and
   `notifications/twocents/status` with `{"session", "working": bool}`. twocents lists what it supports under
-  `capabilities.experimental.twocents` when it connects (`advice`, `status`, `outcomes`, `wait_for_advice`, `reply`). Over HTTP, these come
+  `capabilities.experimental.twocents` when it connects (`advice`, `status`, `outcomes`, `wait_for_advice`, `reply`, `lifecycle`). Over HTTP, these come
   on the GET event stream twocents keeps open (a 405 means the advisor never pushes).
 - **Lifecycle:** advisor processes start when a project is first seen, restart once on
   crash, and stop when the config changes.
@@ -198,6 +204,8 @@ nested `.twocents/` on the way to a directory. Each event uses a chain:
 - `task_started`, `task_clarified`, `consult`, `context_shared`: the chain for the session's directory
 - `finding_outcome`: no chain. It goes to the advisor instance that raised the finding
 - `reply`: the advisor that raised the finding, in the chain for the session's directory
+- `session_changed`: the chain for the session's directory; `compacted` and `ended` only to advisors in it that the
+  session already sent events to
 
 The engine keeps one advisor set per chain:
 

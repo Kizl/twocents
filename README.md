@@ -70,7 +70,7 @@ twocents is an experiment in that direction:
 go install github.com/Kizl/twocents/cmd/twocents@latest
 cd your-repo
 twocents init              # creates .twocents/rules/example.md
-twocents connect claude    # adds five hook entries to .claude/settings.json
+twocents connect claude    # adds seven hook entries to .claude/settings.json
 ```
 
 That's it. The server starts itself on the first hook call and exits when idle.
@@ -165,6 +165,13 @@ choice the advisor misread, say it will do something differently, or ask what th
 consent setting: it is the agent's own short answer, written for that one advisor about its own advice, and the agent
 is told to leave out your request and code. What goes to every advisor (plans, questions, decline reasons) still
 needs `"context"`.
+
+**Advisors hear about the session itself.** An advisor that subscribes to `session_changed` is told when the agent's
+session starts (new, or after the user clears it), resumes, has its history compacted, or ends. It decides what to
+remember or forget: a cleared session knows nothing said before, a resumed one knows everything, and after compaction
+the agent may no longer have earlier advice in front of it. A new or resumed session is announced to every advisor
+that subscribes; compaction and the end only to advisors already sent events from that session. The event carries no
+content, so it needs no consent setting.
 
 ## Auditing your reviewers
 
@@ -315,7 +322,7 @@ packaged advisors at user level, with a lockfile in `~/.twocents/`.
 | `"context"` | what the agent chooses to share with or ask every advisor (`context_shared`, `consult`), and its reasons for declining (in `finding_outcome`) |
 
 Replies (`reply`) need no setting: an advisor always gets the agent's answer to its own finding, and nothing else the
-agent wrote.
+agent wrote. Neither does `session_changed`, which says only that a session started, resumed, was compacted or ended.
 
 ## Monorepos and non-git workspaces
 

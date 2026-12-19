@@ -440,6 +440,46 @@ func (e *Engine) TaskClarified(root, cwd, sessionID, answers string) {
 	}
 }
 
+// SessionChanged tells advisors the driving agent's session started, resumed, was compacted or ended. A new or
+// resumed session is announced to every advisor in scope that subscribes, so it can load what it keeps. Compaction
+// and the end only reach advisors that were already sent events from it: the others know nothing of it. The end of
+// a session twocents never saw starts nothing. It returns at once; advice sent back waits like any other.
+func (e *Engine) SessionChanged(root, cwd, sessionID, change, reason string) int {
+	if sessionID == "" || change == "" {
+		return 0
+	}
+	ev := Event{Type: EventSessionChanged, Project: root, Session: sessionID, Lifecycle: &Lifecycle{Change: change, Reason: reason}}
+	var only func(*session, Advisor) bool
+	if change == LifecycleCompacted || change == LifecycleEnded {
+		e.mu.Lock()
+		p := e.projects[root]
+		known := p != nil && p.sessions[sessionID] != nil && len(p.sessions[sessionID].heard) > 0
+		e.mu.Unlock()
+		if !known {
+			return 0
+		}
+		only = func(s *session, a Advisor) bool { return s.heard[a] }
+	}
+	p := e.project(root)
+	e.mu.Lock()
+	last := p.lastSession
+	e.mu.Unlock()
+	n := e.dispatchWhere(p, e.scope(p, dirIn(root, cwd)), sessionID, ev, nil, only)
+	if change == LifecycleEnded {
+		e.mu.Lock()
+		if p.lastSession == sessionID && last != "" {
+			p.lastSession = last // a session that ended is not the one an unrouted tool call belongs to
+		}
+		e.mu.Unlock()
+	}
+	id := sessionID
+	if len(id) > 8 {
+		id = id[:8]
+	}
+	e.logger.Printf("%s: session %s %s, %d advisor(s)", filepath.Base(root), id, change, n)
+	return n
+}
+
 // ContextShared forwards what the driving agent chose to tell advisors. Any
 // advice it prompts is delivered through the usual channels. It returns the
 // number of advisors that received it. An empty sessionID means the project's
@@ -672,11 +712,16 @@ func (e *Engine) dispatch(p *project, sc *scopeSet, sessionID string, ev Event) 
 }
 
 func (e *Engine) dispatchNotify(p *project, sc *scopeSet, sessionID string, ev Event, done chan struct{}) int {
+	return e.dispatchWhere(p, sc, sessionID, ev, done, nil)
+}
+
+// dispatchWhere is dispatchNotify for only the advisors that only allows, if it's set. only runs with e.mu held.
+func (e *Engine) dispatchWhere(p *project, sc *scopeSet, sessionID string, ev Event, done chan struct{}, only func(*session, Advisor) bool) int {
 	e.mu.Lock()
 	s := p.session(sessionID)
 	var targets []Advisor
 	for _, a := range sc.advisors {
-		if subscribed(a, ev.Type) {
+		if subscribed(a, ev.Type) && (only == nil || only(s, a)) {
 			targets = append(targets, a)
 		}
 	}

@@ -23,7 +23,8 @@ func TestClaudeIdempotentAndPreserving(t *testing.T) {
 	s := string(b)
 	if strings.Count(s, "hook claude post-tool-use") != 1 || strings.Count(s, "hook claude stop-required") != 1 ||
 		strings.Count(s, "hook claude stop-rest") != 1 || strings.Count(s, `"asyncRewake": true`) != 1 ||
-		strings.Count(s, "hook claude user-prompt-submit") != 1 || strings.Count(s, "hook claude pre-tool-use") != 1 {
+		strings.Count(s, "hook claude user-prompt-submit") != 1 || strings.Count(s, "hook claude pre-tool-use") != 1 ||
+		strings.Count(s, "hook claude session-start") != 1 || strings.Count(s, "hook claude session-end") != 1 {
 		t.Fatalf("not idempotent:\n%s", s)
 	}
 	if !strings.Contains(s, `"matcher": "mcp__twocents__.*"`) {
