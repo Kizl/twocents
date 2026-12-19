@@ -112,6 +112,12 @@ general agent able to do whatever the task calls for, working locally in your ow
 attaches to the agent you already drive instead of replacing it with a pipeline. The agent keeps the open-ended work,
 and the fixed parts get added, tightened, loosened and removed around it, one concern at a time.
 
+Both kinds of work will continue, and the toolchain that improves both will be the most valuable. So a known best way
+shouldn't have to be built twice, once as a pipeline step and once as an instruction for interactive sessions. In
+twocents it's built once, as an advisor, and runs in both: in a session you're driving, and in a headless agent run as
+one step of a pipeline (twocents works the same under `claude -p`, which is how its trials run). The same rule, the
+same audit and the same evals apply wherever the work happens.
+
 ## Quick start (Claude Code / Cursor)
 
 ```bash
