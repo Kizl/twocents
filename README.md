@@ -64,6 +64,30 @@ twocents is an experiment in that direction:
 - **Advisors only send messages.** The principal agent stays in charge, and it can
   decline a finding, with its reason recorded.
 
+### Rigid only where it fails
+
+A skill is a prompt, not a workflow. The agent decides when to load it, which parts apply right now, what order to
+do them in, and whether it's done. All of that happens in the same context as the task, the conversation and every
+other instruction. When the output is wrong, there's nothing concrete to fix except the wording.
+
+A factory gets that concreteness back by making every step explicit. A bad result points at the step that produced
+it, and you fix that step. But the whole process becomes rigid, including the parts that were going fine. Usually I
+only want to be strict about the one thing that keeps going wrong.
+
+So twocents makes strictness a choice per concern, not per process. The agent stays free-form, and each concern sits
+on whichever step its error rate calls for:
+
+| Step | How | When it goes wrong, you fix |
+|---|---|---|
+| Instruction | a line in `CLAUDE.md`, or a skill | the wording, and hope it holds |
+| Watched | an advisor, set up as advisory: code decides when it looks, not the agent | that advisor's rule or prompt, which has its own evals and audit |
+| Must answer | an advisor with `enforcement: required`: the agent can't finish until the finding is fixed or declined with a reason | the rule, or the reason, which you can read in the audit |
+| Gate | the turn can't end until the check passes, and declining isn't enough | *not built yet* |
+
+Integration tests might need a gate, module boundaries might only need watching, and everything else can stay as an
+instruction and keep its flexibility. From the second step up, a bad result points at one advisor's rule, its audit
+trail and its debug output, not at the whole process.
+
 ## Quick start (Claude Code / Cursor)
 
 ```bash
