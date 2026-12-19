@@ -49,7 +49,9 @@ harness ──▶ adapter ──▶ core engine ──▶ advisors
    `ended`, with its reason. `started` and `resumed` go to every subscribed advisor in the session's chain;
    `compacted` and `ended` only to advisors the session has already sent events to, so an unknown session's end
    sets up nothing. SessionEnd never starts the server, and an ended session stops being the fallback for unrouted
-   agent tool calls. Neither hook waits for advisors or prints anything.
+   agent tool calls. Neither hook waits for advisors or prints anything. `/clear` keeps no session id: Claude Code
+   ends the old session (reason `clear`) and starts a new one (reason `clear`), so an advisor sees `ended` and then a
+   fresh `started`. In `claude -p`, every run ends with reason `other`, and `--resume` arrives as `resumed`.
 1. **PostToolUse(Edit/Write)**: the engine diffs the file against its last snapshot
    (git HEAD the first time), updates the snapshot, and sends `file_changed` to
    subscribed advisors **in the background**. The hook returns in milliseconds.
