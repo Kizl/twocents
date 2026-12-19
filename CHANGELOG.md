@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 (2026-12-19)
+
+Install it with `go install github.com/Kizl/twocents/cmd/twocents@v0.9.0`.
 
 - **Debug mode for developing advisors:** `"debug": true` on an advisor asks it to explain each review, including
   why it said nothing. The explanation is kept in the audit only (`twocents audit show`, `twocents audit edits
