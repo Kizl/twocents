@@ -44,7 +44,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Iterable
 
 __all__ = ["Advisor", "Advice", "Event", "AddedLine", "Outcome", "Reply", "Lifecycle"]
-__version__ = "0.9.0"
+__version__ = "0.10.0"
 
 TASK_STARTED = "task_started"
 TASK_CLARIFIED = "task_clarified"

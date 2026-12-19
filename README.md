@@ -620,7 +620,7 @@ State lives in `~/.twocents/` (socket, lock, `twocents.log`). Override it with `
 
 ## Status
 
-Early and experimental. 0.9.0 is the latest tagged release ([CHANGELOG.md](CHANGELOG.md)). Hook mode (Claude Code; Cursor reads
+Early and experimental. 0.10.0 is the latest tagged release ([CHANGELOG.md](CHANGELOG.md)). Hook mode (Claude Code; Cursor reads
 the same hooks), macOS and Linux. Includes the MCP advisor protocol (stdio and HTTP),
 advisors that speak unasked and hear what came of their findings, task-start advice, the driving agent's tools
 (`share_context`, `consult`, `wait_for_advice`, `reply`, `decline`), user-level advisors, the Python and Go SDKs, `pattern-shift`, advisor
