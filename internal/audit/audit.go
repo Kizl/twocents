@@ -66,6 +66,8 @@ type Record struct {
 	Millis  int64  `json:"ms,omitempty"`
 	Error   string `json:"error,omitempty"`
 	Calls   []Call `json:"calls,omitempty"`
+	// Debug is what an advisor in debug mode said about this review: why it spoke or kept quiet.
+	Debug []string `json:"debug,omitempty"`
 
 	// finding
 	Finding     string `json:"finding,omitempty"` // finding id

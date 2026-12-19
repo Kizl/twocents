@@ -21,7 +21,8 @@ import (
 
 const auditUsage = `usage:
   twocents audit [list]                        findings, what the agent was told, and what came of each
-  twocents audit edits                         every reviewed edit, including the ones nobody flagged
+  twocents audit edits [--debug]               every reviewed edit, including the ones nobody flagged; --debug adds
+                                               what advisors in debug mode said about each
   twocents audit show <id>                     the full story of a finding or an edit
   twocents audit stats [--by advisor]          per rule, or per advisor: reviews, results, your verdicts
   twocents audit label <finding> right|wrong [note...]
@@ -53,7 +54,7 @@ func auditCmd(args []string) {
 	}
 	flags, pos := parseArgs(args, map[string]bool{"since": true, "session": true, "rule": true, "by": true})
 	for k := range flags {
-		if !strings.Contains(" since session rule by all json ", " "+k+" ") {
+		if !strings.Contains(" since session rule by all json debug ", " "+k+" ") {
 			log.Fatalf("unknown flag --%s\n%s", k, auditUsage)
 		}
 	}
@@ -126,12 +127,15 @@ func auditCmd(args []string) {
 				f.Rule, place(f), verdict)
 		}
 	case "edits":
-		raised, reviewers := map[string]int{}, map[string][]string{}
+		raised, reviewers, debug := map[string]int{}, map[string][]string{}, map[string][]string{}
 		for _, r := range recs {
 			switch r.Type {
 			case audit.TFinding:
 				raised[r.Event]++
 			case audit.TReview:
+				for _, l := range r.Debug {
+					debug[r.Event] = append(debug[r.Event], r.Advisor+": "+l)
+				}
 				if len(r.Calls) == 0 && r.Advisor != "rules" {
 					reviewers[r.Event] = append(reviewers[r.Event], r.Advisor)
 				}
@@ -162,6 +166,11 @@ func auditCmd(args []string) {
 				file += " (" + r.Via + ")"
 			}
 			fmt.Printf("%s  %s  %s  %d raised  by: %s\n", r.Event, r.Time.Local().Format("Jan 02 15:04:05"), file, raised[r.Event], who)
+			if flags["debug"] != nil {
+				for _, l := range debug[r.Event] {
+					fmt.Printf("    %s\n", l)
+				}
+			}
 		}
 		if n == 0 {
 			fmt.Println("no edits" + where)
@@ -355,8 +364,14 @@ func printReview(dir string, r audit.Record, rule string) {
 	if r.Error != "" {
 		fmt.Printf("    ERROR: %s\n", r.Error)
 	}
-	if len(r.Calls) == 0 && r.Error == "" {
+	if len(r.Calls) == 0 && r.Error == "" && len(r.Debug) == 0 {
 		fmt.Printf("    %s took %.1fs; it keeps its own reasoning, so only its findings are recorded\n", r.Advisor, float64(r.Millis)/1000)
+	}
+	if len(r.Debug) > 0 {
+		fmt.Printf("    %s took %.1fs; in debug mode it said:\n", r.Advisor, float64(r.Millis)/1000)
+		for _, l := range r.Debug {
+			fmt.Printf("      %s\n", l)
+		}
 	}
 	for _, c := range r.Calls {
 		if rule != "" && c.Rule != rule {

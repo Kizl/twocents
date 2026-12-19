@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Debug mode for developing advisors:** `"debug": true` on an advisor asks it to explain each review, including
+  why it said nothing. The explanation is kept in the audit only (`twocents audit show`, `twocents audit edits
+  --debug`), never shown to the agent. Python SDK: `event.debug` and `event.trace(text)`; Go SDK:
+  `advisorsdk.Trace(ctx, ...)` and `advisorsdk.Debugging(ctx)`.
+
 ## 0.8.0 (2026-12-19)
 
 Install it with `go install github.com/Kizl/twocents/cmd/twocents@v0.8.0`, then rerun `twocents connect claude`

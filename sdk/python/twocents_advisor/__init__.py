@@ -108,6 +108,16 @@ class Event:
     outcome: Outcome | None = None  # finding_outcome only
     reply: Reply | None = None  # reply only
     lifecycle: Lifecycle | None = None  # session_changed only
+    # debug: the user turned on debug mode for this advisor ("debug": true in its twocents config). See trace().
+    debug: bool = False
+    _trace: list = field(default_factory=list, repr=False, compare=False)
+
+    def trace(self, text: str) -> None:
+        """In debug mode, say why this review did what it did, above all why it said nothing ("skipped: not a git repo").
+        For developing advisors: twocents keeps it in the audit (`twocents audit show`) and never shows it to the coding
+        agent. Outside debug mode it does nothing. Only what is said before the review returns is kept."""
+        if self.debug:
+            self._trace.append(str(text))
 
     @classmethod
     def from_dict(cls, d: dict) -> "Event":
@@ -236,13 +246,17 @@ class Advisor:
             elif method == "tools/call" and params.get("name") == "review":
                 if self._review is None:
                     raise RuntimeError("no @advisor.review function registered")
-                event = Event.from_dict((params.get("arguments") or {}).get("event") or {})
+                args = params.get("arguments") or {}
+                event = Event.from_dict(args.get("event") or {})
+                event.debug = args.get("debug") is True
                 try:
                     out = [a.to_dict() if isinstance(a, Advice) else dict(a) for a in (self._review(event) or [])]
                 except Exception as e:  # report advisor bugs as tool errors, keep serving
                     result = {"isError": True, "content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}]}
                 else:
                     payload = {"advice": out}
+                    if event.debug:
+                        payload["debug"] = list(event._trace)
                     result = {"content": [{"type": "text", "text": json.dumps(payload)}], "structuredContent": payload}
             else:
                 return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"method not found: {method}"}}

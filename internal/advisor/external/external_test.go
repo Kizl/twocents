@@ -252,3 +252,35 @@ func TestReplyNeedsNoConsentAndArrivesWhole(t *testing.T) {
 		t.Fatalf("reply: %+v %v %+v supports=%v", out, err, got, supports)
 	}
 }
+
+func TestDebugModeRecordsWhyTheAdvisorKeptQuiet(t *testing.T) {
+	var asked []bool
+	adv := advisorsdk.Advisor{Name: "d", Events: []string{advisorsdk.FileChanged},
+		Review: func(ctx context.Context, ev advisorsdk.Event) ([]advisorsdk.Advice, error) {
+			asked = append(asked, advisorsdk.Debugging(ctx))
+			if ev.File == "quiet.md" {
+				return nil, nil // in debug mode, but says nothing about why
+			}
+			advisorsdk.Trace(ctx, "skipped: %s is not code", ev.File)
+			return nil, nil
+		}}
+	review := func(cfg core.AdvisorConfig, file string) []string {
+		ctx, lines := core.WithDebug(context.Background())
+		if _, err := connect(t, adv, cfg).Review(ctx, core.Event{Type: core.EventFileChanged, Session: "s", File: file}); err != nil {
+			t.Fatal(err)
+		}
+		return lines()
+	}
+	if got := review(core.AdvisorConfig{}, "README.md"); len(got) != 0 {
+		t.Fatalf("without debug, nothing should be recorded: %q", got)
+	}
+	if got := review(core.AdvisorConfig{Debug: true}, "README.md"); len(got) != 1 || got[0] != "skipped: README.md is not code" {
+		t.Fatalf("debug lines: %q", got)
+	}
+	if got := review(core.AdvisorConfig{Debug: true}, "quiet.md"); len(got) != 1 || got[0] != "(it gave no reason)" {
+		t.Fatalf("an advisor that explains nothing should be marked so: %q", got)
+	}
+	if len(asked) != 3 || asked[0] || !asked[1] || !asked[2] {
+		t.Fatalf("the advisor should be told debug mode only when it's on: %v", asked)
+	}
+}

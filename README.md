@@ -180,7 +180,7 @@ Every review is recorded on your machine, so you can see what each reviewer did 
 ```bash
 twocents audit                 # findings in this project, and what came of each
 twocents audit show <id>       # the diff reviewed, the raw answer, what the agent was told, the change that followed
-twocents audit edits           # every reviewed edit, including the ones nobody flagged
+twocents audit edits           # every reviewed edit, including the ones nobody flagged (--debug: why advisors kept quiet)
 twocents audit stats           # per rule file (or --by advisor): errors, speed, tokens, cost, unasked, dropped, fixed, declined, ignored
 ```
 
@@ -391,6 +391,21 @@ advisor.run()   # stdio; or advisor.run(http=("127.0.0.1", 7600))
 ```
 
 Reviews run at the same time, on threads, so guard any state they share.
+
+### Debug mode, for developing advisors
+
+A review that returns nothing looks the same in the audit whether the advisor checked and found nothing or never
+looked. While you work on an advisor, turn on `"debug": true` in its entry in `~/.twocents/config.json`. twocents then
+asks it to explain each review, and the advisor says why with `event.trace("skipped: not a git repo")` in Python,
+or `advisorsdk.Trace(ctx, ...)` in Go. What it says goes only to the audit, never to the agent:
+
+```bash
+twocents audit edits --debug   # each edit, with what every advisor in debug mode said about it
+twocents audit show <edit>     # the same, beside the diff
+```
+
+An advisor in debug mode that explains nothing is shown as `(it gave no reason)`. Leave debug off otherwise: it is
+there to check an advisor's silences, not for everyday use.
 
 ### Speaking without being asked
 

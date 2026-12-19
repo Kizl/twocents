@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/Kizl/twocents/internal/audit"
 )
 
 // lifecycler records the session_changed events it was sent.
@@ -99,4 +102,40 @@ func TestAnEndedSessionIsNotWhereUnroutedCallsGo(t *testing.T) {
 	if got := e.resolveSession(e.project(root), ""); got != "live" {
 		t.Fatalf("an unrouted call should go to the live session, went to %q", got)
 	}
+}
+
+// debugger records a debug line on every review, as an external advisor in debug mode does.
+type debugger struct{}
+
+func (debugger) Name() string     { return "dbg" }
+func (debugger) Events() []string { return []string{EventFileChanged} }
+func (debugger) Review(ctx context.Context, ev Event) ([]Finding, error) {
+	RecordDebug(ctx, "skipped: "+ev.File+" is not code")
+	return nil, nil
+}
+
+func TestDebugLinesGoToTheAuditOnly(t *testing.T) {
+	t.Setenv("TWOCENTS_HOME", t.TempDir())
+	root, dir := t.TempDir(), filepath.Join(t.TempDir(), "audit")
+	e := NewEngine(BuiltinOnly(func(string, Config) []Advisor { return []Advisor{debugger{}} }), nil)
+	e.Audit = audit.Open(dir, 0, nil)
+	os.WriteFile(filepath.Join(root, "notes.md"), []byte("hi\n"), 0o644)
+	e.FileChanged(root, "s", "notes.md")
+	eventually(t, "review", func() bool { return e.Inflight() == 0 })
+	if out := e.Deliver(root, "s"); out != "" {
+		t.Fatalf("debug lines must never reach the agent: %q", out)
+	}
+	recs, _, err := audit.Read(dir, time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range recs {
+		if r.Type == audit.TReview && r.Advisor == "dbg" {
+			if len(r.Debug) != 1 || r.Debug[0] != "skipped: notes.md is not code" {
+				t.Fatalf("audit debug: %q", r.Debug)
+			}
+			return
+		}
+	}
+	t.Fatalf("no review record for dbg in %d records", len(recs))
 }

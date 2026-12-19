@@ -156,6 +156,10 @@ An external advisor is an MCP server (stdio) with one tool, `review`:
   an answer.
 - **Consent:** set by the user per advisor (`share: ["prompt"]`). The core enforces it
   twice: when deciding subscriptions, and again before each call.
+- **Debug mode:** with `"debug": true` in an advisor's config, the review call carries `"debug": true` next to the
+  event, and the advisor may return `"debug": [lines]` beside its advice: why it spoke or kept quiet. The lines reach
+  the engine through the review's context (`core.RecordDebug`, like `core.RecordCall`) and are stored on the audit's
+  review record. They are never delivered to the agent. With debug on and no lines, the record says so.
 - **Overrides:** the user's per-advisor `enforcement` setting wins over the advisor's own.
 - **Speaking unasked:** the advisor sends `notifications/twocents/advice` with
   `{"session", "advice": [Advice]}`, where Advice may add `"file"`, and

@@ -339,10 +339,16 @@ func (a Advisor) handle(ctx context.Context, m rpcMsg) (any, *rpcError) {
 			Name      string `json:"name"`
 			Arguments struct {
 				Event Event `json:"event"`
+				Debug bool  `json:"debug"`
 			} `json:"arguments"`
 		}
 		if err := json.Unmarshal(m.Params, &p); err != nil || p.Name != "review" {
 			return nil, &rpcError{-32602, "unknown tool or bad arguments"}
+		}
+		var trace *traceLines
+		if p.Arguments.Debug {
+			trace = &traceLines{}
+			ctx = context.WithValue(ctx, traceKey{}, trace)
 		}
 		advice, err := a.Review(ctx, p.Arguments.Event)
 		if err != nil {
@@ -353,6 +359,9 @@ func (a Advisor) handle(ctx context.Context, m rpcMsg) (any, *rpcError) {
 			advice = []Advice{}
 		}
 		out := map[string]any{"advice": advice}
+		if trace != nil {
+			out["debug"] = trace.get()
+		}
 		b, _ := json.Marshal(out)
 		return map[string]any{
 			"content":           []any{map[string]any{"type": "text", "text": string(b)}},
@@ -360,6 +369,37 @@ func (a Advisor) handle(ctx context.Context, m rpcMsg) (any, *rpcError) {
 		}, nil
 	}
 	return nil, &rpcError{-32601, "method not found: " + m.Method}
+}
+
+type traceKey struct{}
+
+type traceLines struct {
+	mu  sync.Mutex
+	all []string
+}
+
+func (t *traceLines) get() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return append([]string{}, t.all...)
+}
+
+// Debugging reports whether the user turned on debug mode for this advisor ("debug": true in its twocents config), so
+// Trace is kept. Use it to skip work that only builds trace lines.
+func Debugging(ctx context.Context) bool {
+	_, ok := ctx.Value(traceKey{}).(*traceLines)
+	return ok
+}
+
+// Trace says, in debug mode, why this review did what it did: above all why it said nothing ("skipped: not a git
+// repo", "checked: no IO in modules"). For developing advisors: twocents keeps it in the audit (twocents audit show)
+// and never shows it to the agent. Outside debug mode it does nothing. ctx is the one Review was given.
+func Trace(ctx context.Context, format string, args ...any) {
+	if t, ok := ctx.Value(traceKey{}).(*traceLines); ok {
+		t.mu.Lock()
+		t.all = append(t.all, fmt.Sprintf(format, args...))
+		t.mu.Unlock()
+	}
 }
 
 // HTTPHandler serves the advisor over MCP's streamable HTTP transport, so one

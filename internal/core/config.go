@@ -93,6 +93,9 @@ type AdvisorConfig struct {
 	WaitAtStop  *bool             `json:"wait_at_stop,omitempty"` // overrides stop_waits_for for this advisor
 	// MaxUnpromptedPerTurn caps the advice this advisor may send without being asked, per user request. 0 = no limit.
 	MaxUnpromptedPerTurn int `json:"max_unprompted_per_turn,omitempty"`
+	// Debug asks the advisor to say why it did what it did on each review, including why it said nothing. For
+	// developing advisors: the lines go only to the audit (twocents audit show), never to the agent.
+	Debug bool `json:"debug,omitempty"`
 }
 
 // Shares reports whether the user consented to send kind of data to this advisor.

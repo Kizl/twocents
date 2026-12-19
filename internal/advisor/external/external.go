@@ -187,7 +187,11 @@ func (a *Advisor) Review(ctx context.Context, ev core.Event) ([]core.Finding, er
 	}
 	a.mu.Unlock()
 
-	raw, err := c.call(ctx, "tools/call", map[string]any{"name": "review", "arguments": map[string]any{"event": ev}})
+	args := map[string]any{"event": ev}
+	if a.cfg.Debug {
+		args["debug"] = true // the advisor explains itself; what it says goes only to the audit
+	}
+	raw, err := c.call(ctx, "tools/call", map[string]any{"name": "review", "arguments": args})
 	if err != nil {
 		return nil, err
 	}
@@ -195,8 +199,10 @@ func (a *Advisor) Review(ctx context.Context, ev core.Event) ([]core.Finding, er
 		IsError           bool `json:"isError"`
 		StructuredContent *struct {
 			Advice []wireAdvice `json:"advice"`
+			Debug  []string     `json:"debug"`
 			Result *struct {
 				Advice []wireAdvice `json:"advice"`
+				Debug  []string     `json:"debug"`
 			} `json:"result"` // SDKs that wrap return values as {"result": ...}
 		} `json:"structuredContent"`
 		Content []struct {
@@ -214,20 +220,28 @@ func (a *Advisor) Review(ctx context.Context, ev core.Event) ([]core.Finding, er
 		return nil, fmt.Errorf("advisor error: %s", msg)
 	}
 	var advice []wireAdvice
+	var debug []string
 	if sc := res.StructuredContent; sc != nil && (sc.Advice != nil || sc.Result != nil) {
-		advice = sc.Advice
+		advice, debug = sc.Advice, sc.Debug
 		if sc.Result != nil {
-			advice = append(advice, sc.Result.Advice...)
+			advice, debug = append(advice, sc.Result.Advice...), append(debug, sc.Result.Debug...)
 		}
 	} else {
 		for _, c := range res.Content {
 			var v struct {
 				Advice []wireAdvice `json:"advice"`
+				Debug  []string     `json:"debug"`
 			}
 			if c.Type == "text" && json.Unmarshal([]byte(c.Text), &v) == nil {
-				advice = append(advice, v.Advice...)
+				advice, debug = append(advice, v.Advice...), append(debug, v.Debug...)
 			}
 		}
+	}
+	if a.cfg.Debug {
+		if len(debug) == 0 {
+			debug = []string{"(it gave no reason)"}
+		}
+		core.RecordDebug(ctx, debug...)
 	}
 	return a.findings(advice), nil
 }

@@ -165,6 +165,32 @@ func WithCalls(ctx context.Context) (context.Context, func() []audit.Call) {
 	}
 }
 
+type debugKey struct{}
+
+type debugLines struct {
+	mu  sync.Mutex
+	all []string
+}
+
+// RecordDebug adds what an advisor in debug mode said about the review ctx belongs to. It goes only to the audit.
+func RecordDebug(ctx context.Context, lines ...string) {
+	if d, ok := ctx.Value(debugKey{}).(*debugLines); ok {
+		d.mu.Lock()
+		d.all = append(d.all, lines...)
+		d.mu.Unlock()
+	}
+}
+
+// WithDebug returns a context that collects debug lines recorded under it.
+func WithDebug(ctx context.Context) (context.Context, func() []string) {
+	d := &debugLines{}
+	return context.WithValue(ctx, debugKey{}, d), func() []string {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		return d.all
+	}
+}
+
 type reportKey struct{}
 
 // Report hands over findings before the review is finished, so one slow check
