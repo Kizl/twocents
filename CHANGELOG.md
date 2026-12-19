@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 (2026-12-19)
+
+Install it with `go install github.com/Kizl/twocents/cmd/twocents@v0.7.0`.
 
 - **`reply`:** a new tool for the agent. Every finding and note now shows an id, and `reply(finding, message)` sends
   the agent's message to the advisor that raised it, and no other, as a `reply` event under the finding's session.

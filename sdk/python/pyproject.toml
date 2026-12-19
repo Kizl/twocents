@@ -1,6 +1,6 @@
 [project]
 name = "twocents-advisor"
-version = "0.6.0"
+version = "0.7.0"
 description = "Write twocents advisors in Python (no dependencies)"
 requires-python = ">=3.9"
 license = "Apache-2.0"
