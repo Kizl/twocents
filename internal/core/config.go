@@ -34,6 +34,9 @@ type Config struct {
 
 	// Audit controls the local record of reviews. Only the user's own config is read.
 	Audit AuditConfig `json:"audit"`
+	// State controls how long each session's findings are kept on disk, so the agent can still reply to or decline
+	// them after the server restarts. Only the user's own config is read.
+	State StateConfig `json:"state"`
 
 	// Origins records the scope directory each advisor was configured in
 	// (the user's Home() or a .twocents/ folder); its lockfile lives there.
@@ -55,6 +58,10 @@ func Home() string {
 }
 
 // AuditConfig configures the audit log under Home()/audit.
+type StateConfig struct {
+	KeepDays int `json:"keep_days"` // forget a session this long after it was last saved; 0 = never
+}
+
 type AuditConfig struct {
 	Disabled bool `json:"disabled"`
 	KeepDays int  `json:"keep_days"` // delete daily records older than this; 0 = keep forever
@@ -126,6 +133,7 @@ func DefaultConfig() Config {
 			Threshold:          0.7,
 		},
 		Audit: AuditConfig{KeepDays: 90},
+		State: StateConfig{KeepDays: 7},
 		Model: ModelConfig{
 			Provider:       "auto",
 			Name:           "claude-haiku-5-5",

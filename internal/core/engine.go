@@ -53,6 +53,8 @@ type Engine struct {
 	// call reaches the right session even when the MCP process was given a
 	// different session id (Claude Code does this under --continue).
 	toolUses map[string]toolUse
+	// state keeps each session's routing table across restarts (KeepState). Nil keeps it in memory only.
+	state *StateStore
 }
 
 type toolUse struct {
@@ -76,6 +78,8 @@ type project struct {
 	// lastSession is the most recently active session: the fallback route for
 	// calls that arrive without a session id.
 	lastSession string
+
+	store *StateStore // where its sessions are kept across restarts, or nil
 
 	scanMu sync.Mutex // taken before Engine.mu
 	tree   worktree
@@ -117,6 +121,8 @@ type session struct {
 	stopTurn    int
 
 	heard      map[Advisor]bool       // advisors sent events from this session: only they may speak to it unasked
+	heardNames map[string]bool        // the same, by name, from before a restart (see knows)
+	seen       time.Time              // when a hook or tool last touched it
 	added      map[string][]AddedLine // by file: the lines its last reviewed edit added
 	working    map[Advisor]bool       // advisors that said they are still working on this session
 	unprompted map[string]int         // advice sent unasked since the user's last request, by advisor
@@ -147,7 +153,7 @@ func (e *Engine) project(root string) *project {
 	p := e.projects[root]
 	if p == nil {
 		p = &project{root: root, scopes: map[string]*scopeSet{}, shared: map[string]Advisor{},
-			snapshots: map[string]string{}, sessions: map[string]*session{}, pushers: map[Advisor]pushSettings{}}
+			snapshots: map[string]string{}, sessions: map[string]*session{}, pushers: map[Advisor]pushSettings{}, store: e.state}
 		e.projects[root] = p
 	}
 	return p
@@ -290,12 +296,49 @@ func (p *project) session(id string) *session {
 		id = "default"
 	}
 	p.lastSession = id
-	s := p.sessions[id]
+	s := p.lookup(id)
 	if s == nil {
-		s = &session{id: id, findings: map[string]*Finding{}, heard: map[Advisor]bool{}, added: map[string][]AddedLine{},
-			working: map[Advisor]bool{}, unprompted: map[string]int{}, outbox: map[Advisor][]Event{}}
+		s = newSession(id)
 		p.sessions[id] = s
 	}
+	s.seen = time.Now()
+	return s
+}
+
+func newSession(id string) *session {
+	return &session{id: id, findings: map[string]*Finding{}, heard: map[Advisor]bool{}, heardNames: map[string]bool{},
+		added: map[string][]AddedLine{}, working: map[Advisor]bool{}, unprompted: map[string]int{}, outbox: map[Advisor][]Event{}}
+}
+
+// advisorNamed is an advisor of this project with that name, in any of its scopes, or nil. Called with Engine.mu held.
+func (p *project) advisorNamed(name string) Advisor {
+	for _, sc := range p.scopes {
+		for _, a := range sc.advisors {
+			if a.Name() == name {
+				return a
+			}
+		}
+	}
+	return nil
+}
+
+// lookup is the session with this id in memory, or else as saved before a restart or while it sat idle, or nil.
+// Unlike session, it creates nothing and doesn't make it the most recent. Called with Engine.mu held.
+func (p *project) lookup(id string) *session {
+	if s := p.sessions[id]; s != nil {
+		return s
+	}
+	if p.store == nil {
+		return nil
+	}
+	saved := p.store.load(p.root, id)
+	if saved == nil {
+		return nil
+	}
+	s := newSession(id)
+	s.restore(saved)
+	s.seen = saved.Seen
+	p.sessions[id] = s
 	return s
 }
 
@@ -453,12 +496,19 @@ func (e *Engine) SessionChanged(root, cwd, sessionID, change, reason string) int
 	if change == LifecycleCompacted || change == LifecycleEnded {
 		e.mu.Lock()
 		p := e.projects[root]
-		known := p != nil && p.sessions[sessionID] != nil && len(p.sessions[sessionID].heard) > 0
+		var known bool
+		if p != nil {
+			s := p.lookup(sessionID)
+			known = s != nil && (len(s.heard) > 0 || len(s.heardNames) > 0)
+		} else if e.state != nil {
+			saved := e.state.load(root, sessionID) // a project not seen since a restart
+			known = saved != nil && len(saved.Heard) > 0
+		}
 		e.mu.Unlock()
 		if !known {
 			return 0
 		}
-		only = func(s *session, a Advisor) bool { return s.heard[a] }
+		only = func(s *session, a Advisor) bool { return s.knows(a) }
 	}
 	p := e.project(root)
 	e.mu.Lock()
@@ -553,6 +603,7 @@ func (e *Engine) WaitForAdvice(root, sessionID string) string {
 // at Stop or otherwise, and its reason goes to the audit log, where people judge both the agent and the advisor.
 func (e *Engine) Decline(root, sessionID, id, reason string) string {
 	p := e.project(root)
+	e.scope(p, root) // after a restart this may be the first call: its advisors must be there to be told
 	sid := e.resolveSession(p, sessionID)
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -867,7 +918,7 @@ func (e *Engine) pushed(p *project, a Advisor, m Push) {
 	e.mu.Lock()
 	if m.Working != nil {
 		for _, s := range p.sessions {
-			if m.Session != "*" && (s.id != m.Session || !s.heard[a]) {
+			if m.Session != "*" && (s.id != m.Session || !s.knows(a)) {
 				continue
 			}
 			if *m.Working {
@@ -879,8 +930,8 @@ func (e *Engine) pushed(p *project, a Advisor, m Push) {
 		e.mu.Unlock()
 		return
 	}
-	s := p.sessions[m.Session]
-	if s == nil || !s.heard[a] {
+	s := p.lookup(m.Session)
+	if s == nil || !s.knows(a) {
 		e.mu.Unlock()
 		e.logger.Printf("advisor %s spoke to session %q without having been sent anything from it; ignored", a.Name(), m.Session)
 		return

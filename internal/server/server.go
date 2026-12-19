@@ -46,7 +46,9 @@ type HookResponse struct {
 type Server struct {
 	Engine *core.Engine
 	Log    *log.Logger
-	last   atomic.Int64
+	// Started, if set, runs once this process holds the server lock, before it serves.
+	Started func()
+	last    atomic.Int64
 
 	seenMu sync.Mutex
 	seen   map[string]time.Time // hook calls answered lately, by event and input
@@ -369,6 +371,9 @@ func (s *Server) ListenAndServe(sock string, idleTimeout time.Duration) error {
 		return ErrRunning
 	}
 	_ = os.Remove(sock) // stale socket from a crashed server; we hold the lock
+	if s.Started != nil {
+		s.Started()
+	}
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		return err

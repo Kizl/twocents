@@ -17,9 +17,11 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Kizl/twocents/internal/advisor/external"
@@ -130,9 +132,23 @@ func (f factory) External(root, name string, ac core.AdvisorConfig, scopeDir str
 func serve() {
 	logger := log.New(os.Stderr, "", log.LstdFlags)
 	s := &server.Server{Engine: core.NewEngine(factory{logger}, logger), Log: logger}
-	if cfg, _ := core.LoadConfigChain([]string{core.Home()}); !cfg.Audit.Disabled {
+	cfg, _ := core.LoadConfigChain([]string{core.Home()})
+	if !cfg.Audit.Disabled {
 		s.Engine.Audit = audit.Open(audit.Dir(core.Home()), cfg.Audit.KeepDays, logger)
 	}
+	// Once this process is the server (it holds the lock), keep sessions across restarts.
+	s.Started = func() {
+		s.Engine.KeepState(core.OpenState(filepath.Join(core.Home(), "state"), cfg.State.KeepDays))
+		stop := make(chan os.Signal, 1)
+		signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
+		go func() {
+			sig := <-stop
+			s.Engine.SaveState()
+			logger.Printf("%s: saved sessions, exiting", sig)
+			os.Exit(0)
+		}()
+	}
+	defer s.Engine.SaveState() // after an idle exit; does nothing unless Started ran
 	idle := 30 * time.Minute
 	if v, err := time.ParseDuration(os.Getenv("TWOCENTS_IDLE_TIMEOUT")); err == nil {
 		idle = v

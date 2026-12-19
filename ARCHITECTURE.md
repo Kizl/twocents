@@ -113,6 +113,16 @@ if it subscribes. Outcomes for one advisor and session are sent one at a time, i
 waits for them: they don't count as reviews in flight, so Stop never waits for one. Advice sent
 in reply is treated like advice sent unasked.
 
+**Across restarts.** Findings are the router's routing table: what `reply`, `decline` and outcomes need to reach
+the advisor that raised each one. The server saves each session's findings, and the names of the advisors it sent
+events to, under `~/.twocents/state/<hash of the project root>/<session>.json` (0600, in 0700 folders). It writes a
+session within two seconds of a change, and on SIGTERM, SIGINT or an idle exit. A session not in memory is read back
+the first time it is seen again. A finding read back has no advisor process attached, so outcomes and replies go to
+the advisor of the same name, and "sent events from this session" (who may speak unasked, who hears compaction and
+the end) is matched by name too. A session idle for an hour leaves memory once saved. Files untouched for
+`state.keep_days` (default 7) are deleted. What is running, what waits to be sent, and the snapshots edits are
+diffed against are not kept: after a restart, diffs start from git again.
+
 These states are what the engine tracks. The audit records **outcomes**, which
 `twocents audit stats` counts: `fixed` (the line is gone after the agent was told),
 `declined`, `nearby` (the line is unchanged but the agent edited right next to it, so a

@@ -62,6 +62,9 @@ func (e *Engine) auditOutcomeText(p *project, s *session, f *Finding, outcome, e
 // tellOutcome sends the advisor that raised f what came of it, if it subscribes. Each advisor gets its outcomes
 // for a session one at a time, in order. They never hold the agent: Stop doesn't wait for them.
 func (e *Engine) tellOutcome(p *project, s *session, f *Finding, outcome, reason string) {
+	if f.by == nil {
+		f.by = p.advisorNamed(f.Advisor) // a finding saved before a restart
+	}
 	a := f.by
 	if a == nil || !subscribed(a, EventOutcome) {
 		return

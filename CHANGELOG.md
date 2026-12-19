@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Findings survive restarts:** the server saves each session's findings, and which advisors it sent events to, in
+  `~/.twocents/state/` (readable only by you), and reads a session back when it's seen again. After a restart or an
+  idle exit, the agent can still `reply` to or `decline` advice it was shown, and outcomes still reach the advisor.
+  Sessions idle for an hour leave memory once saved; files are deleted 7 days after they last changed
+  (`{"state": {"keep_days": N}}`). The server saves on SIGTERM and SIGINT too.
+
 ## 0.9.0 (2026-12-19)
 
 Install it with `go install github.com/Kizl/twocents/cmd/twocents@v0.9.0`.

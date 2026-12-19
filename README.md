@@ -215,6 +215,10 @@ share those with an advisor. They're deleted after 90 days; verdicts are kept. T
 `{"audit": {"keep_days": 30}}` or `{"audit": {"disabled": true}}` in `~/.twocents/config.json`. It takes
 effect when the server next starts.
 
+The server also keeps each session's open findings in `~/.twocents/state/`, readable only by you, so the agent can
+still `reply` to or `decline` advice it was shown after the server restarts or exits when idle. A session's file is
+deleted 7 days after it last changed; set `{"state": {"keep_days": 3}}` to change that.
+
 ## Opening a repo you don't trust
 
 A repo can bring its own `.twocents/` folder, written by whoever wrote the repo. Its rules and limits apply straight away. Anything that

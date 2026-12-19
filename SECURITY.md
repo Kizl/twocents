@@ -12,7 +12,9 @@ something. It reads the files the agent edits. In a git checkout it also runs `g
 - **Package commands** (`add`, `update`, `install`) contact the registry and the package host. They send no code.
 
 **On your disk.** Every review is recorded in `~/.twocents/audit/`, readable only by you, for 90 days. That includes your code, and your messages if you share
-them. See "Auditing your reviewers" in the README to turn it off.
+them. See "Auditing your reviewers" in the README to turn it off. Each session's findings (the quoted lines of code,
+the advice, and the agent's reasons for declining) are also kept in `~/.twocents/state/`, readable only by you, for 7
+days after the session last changed, so they survive a server restart.
 
 **Repos you don't trust.** A repo's own `.twocents/config.json` can't run programs, send data anywhere, change where packages come from or
 read rules from outside the repo until you approve it with `twocents trust`, at a terminal. A change needs approval again. Some limits:
