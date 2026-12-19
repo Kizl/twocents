@@ -88,6 +88,30 @@ Integration tests might need a gate, module boundaries might only need watching,
 instruction and keep its flexibility. From the second step up, a bad result points at one advisor's rule, its audit
 trail and its debug output, not at the whole process.
 
+### Why this keeps mattering
+
+I think agents will keep benefiting from some workflows hardening into a known best way. Which workflows harden will
+keep changing. A check exists because models keep making a certain mistake, and it can go once a newer model stops
+making it. Meanwhile a new kind of work brings new mistakes, and checks form there instead. Some checks never go,
+because they're about consistency, not ability: your house style, how you deploy, which pattern the codebase is moving
+away from. A smarter model doesn't know your organization's decisions any better.
+
+So the total amount of hardening may stay about the same while where it sits keeps moving. That means removing a check
+has to be as easy as adding one, and has to be based on evidence. Otherwise you end up with a factory full of checks
+that made sense two model generations ago. In twocents:
+
+- **Moving a concern between steps is a config change,** whether it's getting stricter or looser.
+- **`twocents audit stats --by advisor` shows whether a check still earns its place.** Findings that keep getting
+  fixed mean it's still needed. A check that rarely finds anything, or gets declined for reasons you agree with, is
+  ready to step down.
+- **A check in its own advisor can be compared against no check.** When a new model comes out, run the same task with
+  and without it and see whether the mistake still happens.
+
+At the same time, models keep getting smarter and people use them for an ever wider range of work, and that needs a
+general agent able to do whatever the task calls for, working locally in your own checkout. That's why twocents
+attaches to the agent you already drive instead of replacing it with a pipeline. The agent keeps the open-ended work,
+and the fixed parts get added, tightened, loosened and removed around it, one concern at a time.
+
 ## Quick start (Claude Code / Cursor)
 
 ```bash
