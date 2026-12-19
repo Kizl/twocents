@@ -25,7 +25,9 @@ read rules from outside the repo until you approve it with `twocents trust`, at 
   repo could use them to give bad advice, as it could with its own `CLAUDE.md`.
 - It stops a repo, not an agent: an agent that can already run any command as you can also edit `~/.twocents/`.
 
-**Local access.** The server listens only on a unix socket with mode 0600 in `~/.twocents/`.
+**Local access.** The server listens only on a unix socket with mode 0600 in `~/.twocents/`. When that path is too
+long for a unix socket (a deep `TWOCENTS_HOME`), the socket goes in `/tmp/twocents-<uid>-<hash>/` instead, a
+directory of mode 0700; the server and its clients refuse it unless it is yours and closed to other users.
 No TCP port is opened.
 
 **Advisor isolation.** Built-in advisors run in-process. External advisors run as

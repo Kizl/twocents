@@ -17,7 +17,8 @@
    audit, and to the advisor that raised the finding if it subscribes to `finding_outcome`
    (the reason only with `"context"` consent). Silently ignoring a required finding is not an
    available outcome.
-5. **Fail open.** If twocents breaks, the agent keeps working without it.
+5. **Fail open.** If twocents breaks, the agent keeps working without it. If the server cannot start, the agent and
+   the user are told so, at the start of each task, instead of believing advisors are watching.
 
 ## Components
 

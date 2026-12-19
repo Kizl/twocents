@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Deep `TWOCENTS_HOME` works:** when `<home>/twocents.sock` is too long for a unix socket address (104 bytes on
+  macOS), the server listens in `/tmp/twocents-<uid>-<hash of home>/` instead, a directory only you can enter. The
+  server, hooks, MCP tools and `twocents status` all find it the same way. Before, the server could not bind and
+  advisors were silently off. The server lock is now always `<home>/server.lock`.
+- **A server that can't start says so:** it records why in `<home>/server-error`. The UserPromptSubmit and
+  SessionStart hooks then tell the agent (and show the user) that twocents advisors are unavailable and why, the MCP
+  server's instructions say the same, and `twocents status` reports it and exits 1. Other hooks stay quiet.
+
 - **Findings survive restarts:** the server saves each session's findings, and which advisors it sent events to, in
   `~/.twocents/state/` (readable only by you), and reads a session back when it's seen again. After a restart or an
   idle exit, the agent can still `reply` to or `decline` advice it was shown, and outcomes still reach the advisor.

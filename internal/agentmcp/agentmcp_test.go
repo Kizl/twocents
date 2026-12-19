@@ -11,6 +11,7 @@ import (
 )
 
 func TestToolsAndFailOpen(t *testing.T) {
+	Reach = func(time.Duration) error { return nil }
 	var gotAction, gotText, gotToolUse, gotFinding string
 	fail := false
 	Call = func(action, dir, text, finding, toolUseID string, _ time.Duration) (string, error) {
@@ -59,5 +60,21 @@ func TestToolsAndFailOpen(t *testing.T) {
 	res = send(5, "tools/call", map[string]any{"name": "consult", "arguments": map[string]any{"question": "x"}})
 	if res["isError"] != true || !strings.Contains(res["content"].([]any)[0].(map[string]any)["text"].(string), "Carry on") {
 		t.Fatalf("should fail open: %v", res)
+	}
+}
+
+// When the server can't start, the MCP instructions say advisors are off and why.
+func TestInstructionsSayWhenUnavailable(t *testing.T) {
+	Reach = func(time.Duration) error {
+		return errors.New("twocents advisors are unavailable: the server could not start (bind: invalid argument)")
+	}
+	t.Cleanup(func() { Reach = func(time.Duration) error { return nil } })
+	res, rerr := handle(rpc{ID: json.RawMessage("1"), Method: "initialize", Params: json.RawMessage(`{}`)}, "test")
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	text := res.(map[string]any)["instructions"].(string)
+	if !strings.Contains(text, "advisors are unavailable") || !strings.Contains(text, "bind: invalid argument") {
+		t.Fatalf("instructions: %q", text)
 	}
 }

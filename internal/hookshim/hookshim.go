@@ -1,12 +1,14 @@
 // Package hookshim is the tiny client a harness hook runs: it forwards the
 // hook's stdin to the local server and prints the reply. It always fails open:
-// any error means "say nothing", never a broken agent.
+// an error never breaks the agent. When the server cannot start, the hooks that
+// open a session or a task say so; the others say nothing.
 package hookshim
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -39,17 +41,11 @@ func Run(dialect, event string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 0
 	}
 	body, _ := json.Marshal(server.HookRequest{ProjectDir: os.Getenv("CLAUDE_PROJECT_DIR"), Payload: payload})
-	sock := server.SocketPath()
 	timeout := timeouts[event]
 	if timeout == 0 {
 		timeout = 8 * time.Second
 	}
-	client := &http.Client{
-		Timeout: timeout,
-		Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
-		}},
-	}
+	client := newClient(timeout)
 	url := fmt.Sprintf("http://twocents/v1/hook/%s/%s", dialect, event)
 	resp, err := client.Post(url, "application/json", bytes.NewReader(body))
 	if err != nil && noStart[event] {
@@ -57,17 +53,23 @@ func Run(dialect, event string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if err != nil {
 		// Server not running: start it, then retry briefly so this edit isn't lost.
+		started := time.Now()
 		if startErr := startServer(); startErr != nil {
 			fmt.Fprintf(stderr, "twocents: could not start server: %v\n", startErr)
+			sayUnavailable(event, fmt.Sprintf("twocents advisors are unavailable: the server could not be started (%v).", startErr), stdout)
 			return 0
 		}
 		for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
 			if resp, err = client.Post(url, "application/json", bytes.NewReader(body)); err == nil {
 				break
 			}
+			if server.Unavailable(started) != "" {
+				break // the server we started has already given up
+			}
 		}
 		if err != nil {
 			fmt.Fprintf(stderr, "twocents: server unavailable: %v\n", err)
+			sayUnavailable(event, server.Unavailable(started), stdout)
 			return 0
 		}
 	}
@@ -90,13 +92,11 @@ func Run(dialect, event string, stdin io.Reader, stdout, stderr io.Writer) int {
 // decodes the JSON reply into out.
 func Post(path string, body any, timeout time.Duration, out any) error {
 	b, _ := json.Marshal(body)
-	sock := server.SocketPath()
-	client := &http.Client{Timeout: timeout, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "unix", sock)
-	}}}
+	client := newClient(timeout)
 	url := "http://twocents" + path
 	resp, err := client.Post(url, "application/json", bytes.NewReader(b))
 	if err != nil {
+		started := time.Now()
 		if err := startServer(); err != nil {
 			return err
 		}
@@ -104,8 +104,14 @@ func Post(path string, body any, timeout time.Duration, out any) error {
 			if resp, err = client.Post(url, "application/json", bytes.NewReader(b)); err == nil {
 				break
 			}
+			if server.Unavailable(started) != "" {
+				break
+			}
 		}
 		if err != nil {
+			if why := server.Unavailable(started); why != "" {
+				return errors.New(why)
+			}
 			return err
 		}
 	}
@@ -117,7 +123,62 @@ func Post(path string, body any, timeout time.Duration, out any) error {
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
-func startServer() error {
+// Reach checks that the server is up, starting it if needed. Its error says why advisors are unavailable.
+func Reach(timeout time.Duration) error {
+	var v any
+	err := get("/v1/status", timeout, &v)
+	if err == nil {
+		return nil
+	}
+	started := time.Now()
+	if err := startServer(); err != nil {
+		return fmt.Errorf("twocents advisors are unavailable: the server could not be started (%v)", err)
+	}
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+		if err = get("/v1/status", timeout, &v); err == nil {
+			return nil
+		}
+		if why := server.Unavailable(started); why != "" {
+			return errors.New(why)
+		}
+	}
+	return fmt.Errorf("twocents advisors are unavailable: the server did not answer (%v)", err)
+}
+
+func get(path string, timeout time.Duration, out any) error {
+	resp, err := newClient(timeout).Get("http://twocents" + path)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("twocents server: %s", resp.Status)
+	}
+	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+func newClient(timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return server.Dial(ctx)
+	}}}
+}
+
+// sayUnavailable tells the agent and the user, at the start of a session or a task, that advisors are off and why.
+// Other hooks stay silent: the agent would hear it on every tool call.
+func sayUnavailable(event, why string, stdout io.Writer) {
+	name := map[string]string{"user-prompt-submit": "UserPromptSubmit", "session-start": "SessionStart"}[event]
+	if why == "" || name == "" {
+		return
+	}
+	b, _ := json.Marshal(map[string]any{
+		"systemMessage":      why, // shown to the user
+		"hookSpecificOutput": map[string]string{"hookEventName": name, "additionalContext": why},
+	})
+	fmt.Fprintln(stdout, string(b))
+}
+
+// startServer starts `twocents serve` in the background. Replaceable in tests.
+var startServer = func() error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err

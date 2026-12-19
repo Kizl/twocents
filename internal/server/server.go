@@ -27,9 +27,6 @@ import (
 // Home returns the twocents state directory ($TWOCENTS_HOME or ~/.twocents).
 func Home() string { return core.Home() }
 
-// SocketPath is where the server listens.
-func SocketPath() string { return filepath.Join(Home(), "twocents.sock") }
-
 // HookRequest is what a hook shim forwards.
 type HookRequest struct {
 	ProjectDir string          `json:"project_dir"`
@@ -358,25 +355,36 @@ func (s *Server) agentTool(w http.ResponseWriter, r *http.Request) {
 
 // ListenAndServe serves on the unix socket until idle for idleTimeout (0 = never).
 // Only one server per TWOCENTS_HOME runs; a second exits with ErrRunning.
+// If it cannot start, it records why (see StartError), so clients can say so instead of failing silently.
 func (s *Server) ListenAndServe(sock string, idleTimeout time.Duration) error {
-	if err := os.MkdirAll(filepath.Dir(sock), 0o700); err != nil {
+	if err := os.MkdirAll(Home(), 0o700); err != nil {
 		return err
 	}
-	lock, err := os.OpenFile(filepath.Join(filepath.Dir(sock), "server.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	lock, err := os.OpenFile(filepath.Join(Home(), "server.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
+		recordStartError(err)
 		return err
 	}
 	defer lock.Close()
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return ErrRunning
 	}
-	_ = os.Remove(sock) // stale socket from a crashed server; we hold the lock
-	if s.Started != nil {
-		s.Started()
+	if err := prepareSocketDir(sock); err != nil {
+		recordStartError(err)
+		return err
 	}
+	_ = os.Remove(sock) // stale socket from a crashed server; we hold the lock
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
+		if len(sock) > maxSocketPath() {
+			err = fmt.Errorf("%w: the socket path is %d bytes, over the limit of %d", err, len(sock), maxSocketPath())
+		}
+		recordStartError(err)
 		return err
+	}
+	clearStartError()
+	if s.Started != nil {
+		s.Started()
 	}
 	_ = os.Chmod(sock, 0o600) // only this user may talk to the server
 	srv := &http.Server{Handler: s.Handler()}

@@ -318,13 +318,15 @@ func trustCmd(args []string) {
 }
 
 func status() {
-	sock := server.SocketPath()
 	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
-		}}}
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return server.Dial(ctx) }}}
 	resp, err := client.Get("http://twocents/v1/status")
 	if err != nil {
+		if msg, when := server.StartError(); msg != "" {
+			fmt.Printf("server not running: it could not start (%s), last tried %s.\n", msg, when.Local().Format(time.DateTime))
+			fmt.Printf("twocents advisors are unavailable. Socket: %s; log: %s\n", server.SocketPath(), filepath.Join(server.Home(), "twocents.log"))
+			os.Exit(1)
+		}
 		fmt.Println("server not running (it starts on the first hook call)")
 		return
 	}

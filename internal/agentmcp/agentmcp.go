@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -58,6 +59,15 @@ var Call = func(action, projectDir, text, finding, toolUseID string, timeout tim
 		ToolUseID: toolUseID, Text: text, Finding: finding}, timeout, &resp)
 	return resp.Text, err
 }
+
+// Reach checks that the server is up, starting it if needed; its error says why advisors are unavailable.
+// Replaceable in tests.
+var Reach = hookshim.Reach
+
+const instructions = "twocents runs advisor agents alongside you. They may add notes to your tool results; " +
+	"you stay in charge. Use share_context to explain your intent, consult to ask them questions, " +
+	"wait_for_advice when an advisor asks you to wait for it, reply to answer one advisor about one of its findings " +
+	"or notes, and decline to turn down a finding with your reason."
 
 // SessionID is the agent session this MCP server was started for. Claude Code
 // sets CLAUDE_CODE_SESSION_ID for stdio MCP servers, but a resumed session
@@ -123,14 +133,17 @@ func handle(m rpc, version string) (any, *rpcErr) {
 		if p.ProtocolVersion == "" {
 			p.ProtocolVersion = "2025-06-18"
 		}
+		text := instructions
+		if err := Reach(5 * time.Second); err != nil {
+			// Say so up front: otherwise the agent believes advisors are watching when none are.
+			text = fmt.Sprintf("%s. Carry on without advisor input, and tell the user that twocents is not running. "+
+				"Its tools will fail until the server starts.", strings.TrimSuffix(err.Error(), "."))
+		}
 		return map[string]any{
 			"protocolVersion": p.ProtocolVersion,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "twocents", "version": version},
-			"instructions": "twocents runs advisor agents alongside you. They may add notes to your tool results; " +
-				"you stay in charge. Use share_context to explain your intent, consult to ask them questions, " +
-				"wait_for_advice when an advisor asks you to wait for it, reply to answer one advisor about one of its findings " +
-				"or notes, and decline to turn down a finding with your reason.",
+			"instructions":    text,
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
