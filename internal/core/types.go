@@ -20,7 +20,7 @@ const (
 	EventConsult = "consult"
 	EventTurnEnd = "turn_end" // reserved
 	// The driving agent replied to one finding or note (reply tool). Sent only to the advisor that raised it, under
-	// the finding's session, and only if the user shares "context" with it. Advice sent back is the answer.
+	// the finding's session. It needs no consent: the agent wrote it for that advisor. Advice sent back is the answer.
 	EventReply = "reply"
 	// What came of a finding the advisor raised: fixed, declined, nearby, ignored or reopened. Sent only to that
 	// advisor, if it subscribes. It never holds the agent at Stop, and advice sent in reply counts as unasked.

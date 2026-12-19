@@ -60,8 +60,8 @@ const (
 	// passed on unasked: with the agent's next tool call or turn, never waking it.
 	FindingOutcome = "finding_outcome"
 	// Reply: the driving agent answered one of your findings or notes; Reply says which and what it said. Advice you
-	// return is your answer, given straight back to the agent. Sent only to you, under that finding's session, and
-	// only if the user shares "context" with this advisor. Check Speaker.Supports(session, "reply").
+	// return is your answer, given straight back to the agent. Sent only to you, under that finding's session; it
+	// needs no consent, since the agent wrote it for you. Check Speaker.Supports(session, "reply").
 	Reply = "reply"
 )
 

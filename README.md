@@ -161,8 +161,10 @@ tool call or turn, never waking the agent.
 **The agent can answer an advisor.** Every finding and note shows an id, and the agent's `reply` tool sends a
 message about it to the advisor that raised it, and to no other. The advisor gets a `reply` event, under the session
 the finding belongs to, and what it says back is returned to the agent as the tool result. The agent can explain a
-choice the advisor misread, say it will do something differently, or ask what the advisor means. Replies need
-`"context"` consent, like `consult`, because they carry the agent's words.
+choice the advisor misread, say it will do something differently, or ask what the advisor means. A reply needs no
+consent setting: it is the agent's own short answer, written for that one advisor about its own advice, and the agent
+is told to leave out your request and code. What goes to every advisor (plans, questions, decline reasons) still
+needs `"context"`.
 
 ## Auditing your reviewers
 
@@ -310,7 +312,10 @@ packaged advisors at user level, with a lockfile in `~/.twocents/`.
 |---|---|
 | (default) | diffs of the agent's edits |
 | `"prompt"` | the user's requests (`task_started`) and answers (`task_clarified`) |
-| `"context"` | what the agent chooses to share, ask or reply (`context_shared`, `consult`, `reply`), and its reasons for declining (in `finding_outcome`) |
+| `"context"` | what the agent chooses to share with or ask every advisor (`context_shared`, `consult`), and its reasons for declining (in `finding_outcome`) |
+
+Replies (`reply`) need no setting: an advisor always gets the agent's answer to its own finding, and nothing else the
+agent wrote.
 
 ## Monorepos and non-git workspaces
 

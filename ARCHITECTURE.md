@@ -169,7 +169,8 @@ finding or note to the advisor that raised it.
 
 Notes sent in reply to a consult or a reply are answers, and are returned as the tool result. A reply is sent to
 the advisor instance that raised the finding if the agent's scope still runs it, else to that scope's advisor of the
-same name, and only if it subscribes to `reply` and has `"context"` consent. It counts as a review in flight, so
+same name, and only if it subscribes to `reply`. Replies need no consent setting: unlike `share_context` and `consult`,
+which go to every advisor, a reply is the agent's own answer, written for the one advisor whose advice it answers. It counts as a review in flight, so
 `wait_for_advice` and Stop wait for the answer like any other.
 
 MCP calls are routed by tool-use ID, so concurrent sessions in one checkout stay

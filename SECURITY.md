@@ -52,9 +52,11 @@ twocents takes these precautions:
 the network. Run it on localhost, or use HTTPS. Keep tokens in environment variables
 (`"Authorization": "Bearer ${TOKEN}"`), not in committed config.
 
-**The driving agent's tools.** `share_context`, `consult` and `reply` send only what the agent
-writes, and only to advisors you've given `"context"` consent. A reply goes only to the advisor that
-raised the finding, under the session that finding belongs to. `decline` tells the advisor that
+**The driving agent's tools.** `share_context` and `consult` send only what the agent
+writes, and only to advisors you've given `"context"` consent. `reply` needs no consent: it sends the
+agent's answer to one finding only to the advisor that raised it, under the session that finding belongs
+to. The agent writes it for that advisor and is told to leave out the user's request and code, but nothing
+enforces that: what it writes is its judgment, and every reply is kept in your local audit. `decline` tells the advisor that
 raised the finding that it was declined, if it subscribes to `finding_outcome`. The agent's reason
 goes with it only if you've given that advisor `"context"` consent; it is always kept in your local audit.
 

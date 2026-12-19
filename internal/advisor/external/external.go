@@ -149,13 +149,14 @@ func (a *Advisor) Events() []string {
 	return out
 }
 
-// allowed applies the user's consent: prompts need "prompt"; what the driving
-// agent shares, asks or replies (context_shared, consult, reply) needs "context".
+// allowed applies the user's consent: prompts need "prompt"; what the driving agent shares with or asks every
+// advisor (context_shared, consult) needs "context". A reply needs neither: it is the agent answering one of this
+// advisor's own findings, written for this advisor alone.
 func (a *Advisor) allowed(event string) bool {
 	switch event {
 	case core.EventTaskStarted, core.EventTaskClarified:
 		return a.cfg.Shares("prompt")
-	case core.EventContextShared, core.EventConsult, core.EventReply:
+	case core.EventContextShared, core.EventConsult:
 		return a.cfg.Shares("context")
 	}
 	return true

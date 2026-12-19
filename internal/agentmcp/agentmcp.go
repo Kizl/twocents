@@ -29,7 +29,8 @@ const (
 		"none is working any more, or after a couple of minutes at most."
 	replyDesc = "Answer one advisor about one of its findings or notes, by the id under it: explain a choice it may have " +
 		"misread, say you'll do it differently, or ask what it means. Only that advisor hears it. Returns its answer if it " +
-		"has one. To turn down a finding you won't fix, use decline instead."
+		"has one. Keep it short: say only what that advisor needs to judge its own advice, in your words, and don't paste the " +
+		"user's request or code into it. To turn down a finding you won't fix, use decline instead."
 	declineDesc = "Turn down a twocents finding you won't fix, and say why, e.g. because the user asked for it. Pass the id shown " +
 		"under the finding. It won't be raised again, and your reason is recorded for whoever reviews the work. Use this " +
 		"instead of explaining yourself in a code comment."
@@ -147,7 +148,7 @@ func handle(m rpc, version string) (any, *rpcErr) {
 			map[string]any{"name": "reply", "description": replyDesc, "inputSchema": map[string]any{
 				"type": "object", "required": []string{"finding", "message"},
 				"properties": map[string]any{"finding": str("The finding's or note's id, from its `id:` line."),
-					"message": str("What you want that advisor to know or answer.")}}},
+					"message": str("What that advisor needs to know or answer, in a few sentences of your own.")}}},
 			map[string]any{"name": "decline", "description": declineDesc, "inputSchema": map[string]any{
 				"type": "object", "required": []string{"finding", "reason"},
 				"properties": map[string]any{"finding": str("The finding's id, from its `id:` line."),

@@ -548,8 +548,8 @@ func (e *Engine) Reply(root, cwd, sessionID, id, message string) string {
 	a := replyTarget(sc, f)
 	if a == nil {
 		e.mu.Unlock()
-		return fmt.Sprintf("[twocents] %s doesn't take replies here (it doesn't subscribe to them, or the user hasn't shared "+
-			"\"context\" with it), so your reply wasn't sent. Use decline if you won't follow [%s/%s].", f.Advisor, f.Advisor, f.Rule)
+		return fmt.Sprintf("[twocents] %s doesn't take replies, so your reply wasn't sent. Use decline if you won't follow [%s/%s].",
+			f.Advisor, f.Advisor, f.Rule)
 	}
 	ev := Event{ID: audit.NewID(), Type: EventReply, Project: p.root, Session: s.id, File: f.File, Added: s.added[f.File],
 		Reply: &Reply{Finding: f.ID, Rule: f.Rule, Text: f.Text, Evidence: f.Evidence, Message: message}}

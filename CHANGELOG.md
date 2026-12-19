@@ -4,7 +4,8 @@
 
 - **`reply`:** a new tool for the agent. Every finding and note now shows an id, and `reply(finding, message)` sends
   the agent's message to the advisor that raised it, and no other, as a `reply` event under the finding's session.
-  The advisor's answer is returned as the tool result. It needs `"context"` consent, like `consult`. twocents
+  The advisor's answer is returned as the tool result. Unlike `consult`, it needs no `"context"` consent: the agent
+  writes it for that one advisor, and is told to keep it short and leave out the user's request and code. twocents
   announces it as the `reply` capability.
 - Python and Go SDKs: `Reply` events. Go SDK: `Speaker.Supports(session, feature)`.
 - **Fixed:** with two agents in one checkout, `decline` could turn down the other agent's finding, since the same
