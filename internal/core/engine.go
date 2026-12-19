@@ -514,34 +514,120 @@ func (e *Engine) WaitForAdvice(root, sessionID string) string {
 func (e *Engine) Decline(root, sessionID, id, reason string) string {
 	p := e.project(root)
 	sid := e.resolveSession(p, sessionID)
-	id = strings.Trim(strings.TrimSpace(id), "`[]")
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	// The finding's own session first: a resumed session can reach us under another id.
-	sessions := []*session{p.session(sid)}
+	s, f, miss := e.findFinding(p, sid, id)
+	if f == nil {
+		return miss
+	}
+	switch f.State {
+	case StateDeclined:
+		return fmt.Sprintf("[twocents] [%s/%s] was already declined.", f.Advisor, f.Rule)
+	case StateResolved, StateStale:
+		return fmt.Sprintf("[twocents] [%s/%s] is already gone from the code; nothing to decline.", f.Advisor, f.Rule)
+	}
+	f.State, f.Reason = StateDeclined, reason
+	e.auditOutcomeText(p, s, f, audit.Declined, "", "", reason)
+	e.logger.Printf("%s/%s declined: %s", f.Advisor, f.Rule, reason)
+	return fmt.Sprintf("[twocents] Declined [%s/%s]. Your reason is recorded, and it won't be raised again.", f.Advisor, f.Rule)
+}
+
+// Reply sends the driving agent's message about one finding to the advisor that raised it, and no other: a reply
+// event under the finding's session, so an advisor shared by several sessions keeps them apart. It waits as long as
+// consult does and returns the advisor's answer; a later answer arrives with a later tool call.
+func (e *Engine) Reply(root, cwd, sessionID, id, message string) string {
+	p := e.project(root)
+	sc := e.scope(p, dirIn(root, cwd))
+	sid := e.resolveSession(p, sessionID)
+	e.mu.Lock()
+	s, f, miss := e.findFinding(p, sid, id)
+	if f == nil {
+		e.mu.Unlock()
+		return miss
+	}
+	a := replyTarget(sc, f)
+	if a == nil {
+		e.mu.Unlock()
+		return fmt.Sprintf("[twocents] %s doesn't take replies here (it doesn't subscribe to them, or the user hasn't shared "+
+			"\"context\" with it), so your reply wasn't sent. Use decline if you won't follow [%s/%s].", f.Advisor, f.Advisor, f.Rule)
+	}
+	ev := Event{ID: audit.NewID(), Type: EventReply, Project: p.root, Session: s.id, File: f.File, Added: s.added[f.File],
+		Reply: &Reply{Finding: f.ID, Rule: f.Rule, Text: f.Text, Evidence: f.Evidence, Message: message}}
+	s.inflight++
+	if holds(a, ev) {
+		s.holding++
+	}
+	s.heard[a] = true
+	e.auditEvent(p, ev, []Advisor{a})
+	e.mu.Unlock()
+	done := make(chan struct{})
+	go func() { defer close(done); e.run(p, sc, s, a, ev) }()
+	late := false
+	select {
+	case <-done:
+	case <-time.After(time.Duration(sc.cfg.ConsultWaitMs) * time.Millisecond):
+		late = true
+	}
+	out := strings.TrimSuffix(e.deliver(root, s.id, "reply"), toolHint)
+	if late {
+		return strings.TrimSpace(out + fmt.Sprintf("\n\n[twocents] %s is still working on your reply. Its answer will reach you "+
+			"with a later tool call, or call wait_for_advice.", a.Name()))
+	}
+	if out == "" {
+		return fmt.Sprintf("[twocents] %s read your reply and had nothing to add.", a.Name())
+	}
+	return out
+}
+
+// findFinding returns finding id and the session it belongs to, for a call from agent session sid. Called with
+// e.mu held. The same advice in two sessions gets the same id, so only sid's own findings count, unless sid holds
+// none at all: that is a session resumed under an id its hooks never sent. Then the one other session holding the
+// id is used, and only if exactly one does, so one agent never acts on another's findings.
+func (e *Engine) findFinding(p *project, sid, id string) (*session, *Finding, string) {
+	id = strings.Trim(strings.TrimSpace(id), "`[]")
+	missing := fmt.Sprintf("[twocents] No finding %q in this session. Each finding's id is on its `id:` line.", id)
+	if id == "" {
+		return nil, nil, missing
+	}
+	own := p.session(sid)
+	if f := own.findings[id]; f != nil {
+		return own, f, ""
+	}
+	if len(own.findings) > 0 {
+		return nil, nil, missing
+	}
+	var hs *session
 	for _, s := range p.sessions {
-		if s.id != sid {
-			sessions = append(sessions, s)
+		if s != own && s.findings[id] != nil {
+			if hs != nil {
+				return nil, nil, missing
+			}
+			hs = s
 		}
 	}
-	for _, s := range sessions {
-		for _, f := range s.findings {
-			if f.ID != id || id == "" {
-				continue
-			}
-			switch f.State {
-			case StateDeclined:
-				return fmt.Sprintf("[twocents] [%s/%s] was already declined.", f.Advisor, f.Rule)
-			case StateResolved, StateStale:
-				return fmt.Sprintf("[twocents] [%s/%s] is already gone from the code; nothing to decline.", f.Advisor, f.Rule)
-			}
-			f.State, f.Reason = StateDeclined, reason
-			e.auditOutcomeText(p, s, f, audit.Declined, "", "", reason)
-			e.logger.Printf("%s/%s declined: %s", f.Advisor, f.Rule, reason)
-			return fmt.Sprintf("[twocents] Declined [%s/%s]. Your reason is recorded, and it won't be raised again.", f.Advisor, f.Rule)
+	if hs == nil {
+		return nil, nil, missing
+	}
+	return hs, hs.findings[id], ""
+}
+
+// replyTarget is the advisor a reply to f goes to: the instance that raised it if this scope still runs it, else
+// this scope's advisor of the same name (after a restart or config change). Nil if it doesn't take replies.
+func replyTarget(sc *scopeSet, f *Finding) Advisor {
+	var named Advisor
+	for _, a := range sc.advisors {
+		if a == f.by {
+			named = a
+			break
+		}
+		if named == nil && a.Name() == f.Advisor {
+			named = a
 		}
 	}
-	return fmt.Sprintf("[twocents] No finding %q. Each finding's id is on its `id:` line.", id)
+	if named == nil || !subscribed(named, EventReply) {
+		return nil
+	}
+	return named
 }
 
 // ToolUseStarted records that toolUseID belongs to sessionID. Called from the
@@ -696,7 +782,7 @@ func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Even
 		switch {
 		case f.Evidence != "" && ev.File != "":
 			f.Kind = KindIssue
-			if line, ok := QuotedLine(ev.Added, f.Evidence); ok && (ev.Type == EventFileChanged || ev.Type == EventPushed || ev.Type == EventOutcome) {
+			if line, ok := QuotedLine(ev.Added, f.Evidence); ok && (ev.Type == EventFileChanged || ev.Type == EventPushed || ev.Type == EventOutcome || ev.Type == EventReply) {
 				f.Evidence, f.Line = strings.TrimSpace(line.Text), line.Line
 			} else if f.Line = lineOf(p.root, f.File, f.Evidence); f.Enforcement == Required {
 				// A required finding keeps the agent from stopping, so it must point at code this edit wrote.
@@ -711,7 +797,7 @@ func (e *Engine) accept(p *project, sc *scopeSet, s *session, a Advisor, ev Even
 				e.logger.Printf("%s/%s: required, but it doesn't quote a line; passed on as a note", a.Name(), f.Rule)
 			}
 			f.Kind, f.Evidence, f.Enforcement, f.Line = KindNote, "", Advisory, 0
-			if ev.Type == EventConsult {
+			if ev.Type == EventConsult || ev.Type == EventReply {
 				f.Kind = KindAnswer
 			}
 		}
@@ -1093,7 +1179,8 @@ func (e *Engine) stop(root, sessionID string, stopActive bool, key string, runni
 }
 
 const toolHint = "\n(If you have twocents's MCP tools: `share_context` tells advisors your intent; `consult` asks them a question; " +
-	"`wait_for_advice` waits for advisors still working; `decline` turns down a finding.)\n"
+	"`wait_for_advice` waits for advisors still working; `reply` answers one advisor about one of its findings or notes, by id; " +
+	"`decline` turns down a finding.)\n"
 
 // Format renders advice as self-describing steering text, so the agent needs no
 // prior instructions (no AGENTS.md edits) to understand or answer it.
@@ -1137,7 +1224,7 @@ func Format(fresh, unresolved []*Finding) string {
 				"Take them into account; they are not errors, and you decide what to do with them.\n", len(notes))
 		}
 		for _, f := range notes {
-			fmt.Fprintf(&sb, "\n- [%s/%s] %s\n", f.Advisor, f.Rule, indentRest(f.Text))
+			fmt.Fprintf(&sb, "\n- [%s/%s] %s\n    id: %s\n", f.Advisor, f.Rule, indentRest(f.Text), f.ID)
 		}
 	}
 	if sb.Len() > 0 {

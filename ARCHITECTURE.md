@@ -95,6 +95,11 @@ An issue's ID is `hash(advisor, rule, file, evidence)`. A note's or an answer's 
 `hash(kind, advisor, rule, text)`. Dedupe is per session, and an issue that was fixed and
 then reintroduced is reported again.
 
+IDs leave the session out, so the same advice in two sessions in one checkout has the same ID. When the agent
+names an ID (`decline`, `reply`), only its own session's findings count. The one exception is a session that holds
+no findings at all, which is how a session resumed under an ID its hooks never sent looks: it may use the one other
+session holding that ID, and only if exactly one does. So one agent never declines or answers another's finding.
+
 Each outcome is also sent, as a `finding_outcome` event, to the advisor that raised the finding,
 if it subscribes. Outcomes for one advisor and session are sent one at a time, in order. Nothing
 waits for them: they don't count as reviews in flight, so Stop never waits for one. Advice sent
@@ -147,7 +152,7 @@ An external advisor is an MCP server (stdio) with one tool, `review`:
 - **Speaking unasked:** the advisor sends `notifications/twocents/advice` with
   `{"session", "advice": [Advice]}`, where Advice may add `"file"`, and
   `notifications/twocents/status` with `{"session", "working": bool}`. twocents lists what it supports under
-  `capabilities.experimental.twocents` when it connects (`advice`, `status`, `outcomes`, `wait_for_advice`). Over HTTP, these come
+  `capabilities.experimental.twocents` when it connects (`advice`, `status`, `outcomes`, `wait_for_advice`, `reply`). Over HTTP, these come
   on the GET event stream twocents keeps open (a 405 means the advisor never pushes).
 - **Lifecycle:** advisor processes start when a project is first seen, restart once on
   crash, and stop when the config changes.
@@ -155,13 +160,17 @@ An external advisor is an MCP server (stdio) with one tool, `review`:
 ## The driving agent's channel
 
 `twocents mcp` is an MCP server that Claude Code launches. `connect` registers it in
-`.mcp.json`, or at user scope through `claude mcp add`. It exposes three tools:
+`.mcp.json`, or at user scope through `claude mcp add`. It exposes five tools:
 `wait_for_advice`, which waits (up to `wait_for_advice_seconds`) until no advisor says it's working on the session and
 no review is in flight, then delivers what came in. Advisors use it to ask the agent to hold off, such as before it
 builds something that may already exist. Also `share_context` and `consult`, which become `context_shared` and `consult` events, and
-`decline`, which turns down a finding by id, with a reason.
+`decline`, which turns down a finding by id, with a reason, and `reply`, which sends the agent's message about one
+finding or note to the advisor that raised it.
 
-Notes sent in reply to a consult are answers, and are returned as the tool result.
+Notes sent in reply to a consult or a reply are answers, and are returned as the tool result. A reply is sent to
+the advisor instance that raised the finding if the agent's scope still runs it, else to that scope's advisor of the
+same name, and only if it subscribes to `reply` and has `"context"` consent. It counts as a review in flight, so
+`wait_for_advice` and Stop wait for the answer like any other.
 
 MCP calls are routed by tool-use ID, so concurrent sessions in one checkout stay
 separate. Claude Code sends no session ID with MCP requests, but each `tools/call`
@@ -187,6 +196,7 @@ nested `.twocents/` on the way to a directory. Each event uses a chain:
 - `file_changed`: the chain for the edited file's directory
 - `task_started`, `task_clarified`, `consult`, `context_shared`: the chain for the session's directory
 - `finding_outcome`: no chain. It goes to the advisor instance that raised the finding
+- `reply`: the advisor that raised the finding, in the chain for the session's directory
 
 The engine keeps one advisor set per chain:
 

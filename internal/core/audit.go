@@ -21,6 +21,9 @@ func (e *Engine) auditEvent(p *project, ev Event, targets []Advisor) {
 	}
 	if len(targets) > 0 { // keep the user's words only if an advisor was allowed to see them
 		r.Text = ev.Prompt + ev.Context + ev.Question
+		if ev.Reply != nil {
+			r.Text += ev.Reply.Message
+		}
 	}
 	e.Audit.Write(r)
 }

@@ -19,6 +19,9 @@ const (
 	// The driving agent asked advisors a question (consult tool) and waits for answers.
 	EventConsult = "consult"
 	EventTurnEnd = "turn_end" // reserved
+	// The driving agent replied to one finding or note (reply tool). Sent only to the advisor that raised it, under
+	// the finding's session, and only if the user shares "context" with it. Advice sent back is the answer.
+	EventReply = "reply"
 	// What came of a finding the advisor raised: fixed, declined, nearby, ignored or reopened. Sent only to that
 	// advisor, if it subscribes. It never holds the agent at Stop, and advice sent in reply counts as unasked.
 	EventOutcome = audit.OutcomeEvent
@@ -54,6 +57,16 @@ type Event struct {
 	Context  string      `json:"context,omitempty"`  // context_shared only
 	Question string      `json:"question,omitempty"` // consult only
 	Outcome  *Outcome    `json:"outcome,omitempty"`  // finding_outcome only
+	Reply    *Reply      `json:"reply,omitempty"`    // reply only
+}
+
+// Reply is the driving agent answering one finding, as sent to the advisor that raised it. File is the event's.
+type Reply struct {
+	Finding  string `json:"finding"`            // the id the agent was shown
+	Rule     string `json:"rule"`               // as the advisor named it
+	Text     string `json:"text"`               // what the advisor said
+	Evidence string `json:"evidence,omitempty"` // the line it was about, for an issue
+	Message  string `json:"message"`            // what the agent said back
 }
 
 // Outcome is what came of one finding, as sent to the advisor that raised it. File is the event's.
@@ -158,9 +171,10 @@ var Version = "dev"
 
 // Capabilities is what twocents tells advisors it supports when they connect, under capabilities.experimental.twocents:
 // advice and status (an advisor may speak unasked, and say it's working), outcomes (finding_outcome events), and
-// wait_for_advice (the agent has a tool to wait for working advisors, so an advisor may ask it to).
+// wait_for_advice (the agent has a tool to wait for working advisors, so an advisor may ask it to), and reply (the
+// agent can answer one finding or note, and the advisor that raised it gets a reply event).
 var Capabilities = map[string]any{"advice": map[string]any{}, "status": map[string]any{}, "outcomes": map[string]any{},
-	"wait_for_advice": map[string]any{}}
+	"wait_for_advice": map[string]any{}, "reply": map[string]any{}}
 
 type Push struct {
 	Session string

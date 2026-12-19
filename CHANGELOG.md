@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **`reply`:** a new tool for the agent. Every finding and note now shows an id, and `reply(finding, message)` sends
+  the agent's message to the advisor that raised it, and no other, as a `reply` event under the finding's session.
+  The advisor's answer is returned as the tool result. It needs `"context"` consent, like `consult`. twocents
+  announces it as the `reply` capability.
+- Python and Go SDKs: `Reply` events. Go SDK: `Speaker.Supports(session, feature)`.
+- **Fixed:** with two agents in one checkout, `decline` could turn down the other agent's finding, since the same
+  advice gets the same id in every session. Only the agent's own session counts now, except for a resumed session
+  that holds no findings, which may use the one other session holding that id.
+
 ## 0.6.0 (2026-12-16)
 
 Install it with `go install github.com/Kizl/twocents/cmd/twocents@v0.6.0`.

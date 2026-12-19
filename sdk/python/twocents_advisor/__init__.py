@@ -43,7 +43,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Callable, Iterable
 
-__all__ = ["Advisor", "Advice", "Event", "AddedLine", "Outcome"]
+__all__ = ["Advisor", "Advice", "Event", "AddedLine", "Outcome", "Reply"]
 __version__ = "0.6.0"
 
 TASK_STARTED = "task_started"
@@ -71,6 +71,17 @@ class Outcome:
 
 
 @dataclass
+class Reply:
+    """reply: the driving agent answered one of your findings or notes. Advice you return is your answer, handed straight
+    back to the agent. Sent only to you, under that finding's session, and only if the user shares "context" with you."""
+    finding: str  # the id the agent was shown
+    rule: str
+    text: str  # what you said
+    message: str  # what the agent said back
+    evidence: str = ""  # the line it was about, for an issue
+
+
+@dataclass
 class Event:
     type: str
     project: str = ""
@@ -82,6 +93,7 @@ class Event:
     question: str = ""  # consult: what the driving agent asked
     added: list[AddedLine] = field(default_factory=list)
     outcome: Outcome | None = None  # finding_outcome only
+    reply: Reply | None = None  # reply only
 
     @classmethod
     def from_dict(cls, d: dict) -> "Event":
@@ -90,9 +102,12 @@ class Event:
         outcome = Outcome(finding=o.get("finding", ""), rule=o.get("rule", ""), text=o.get("text", ""),
                           result=o.get("result", ""), evidence=o.get("evidence") or "",
                           reason=o.get("reason") or "") if isinstance(o, dict) else None
+        r = d.get("reply")
+        reply = Reply(finding=r.get("finding", ""), rule=r.get("rule", ""), text=r.get("text", ""),
+                      message=r.get("message", ""), evidence=r.get("evidence") or "") if isinstance(r, dict) else None
         return cls(type=d.get("type", ""), project=d.get("project", ""), session=d.get("session", ""),
                    file=d.get("file") or "", diff=d.get("diff") or "", prompt=d.get("prompt") or "",
-                   context=d.get("context") or "", question=d.get("question") or "", added=added, outcome=outcome)
+                   context=d.get("context") or "", question=d.get("question") or "", added=added, outcome=outcome, reply=reply)
 
 
 @dataclass
@@ -142,7 +157,8 @@ class Advisor:
 
     def supports(self, session: str, feature: str) -> bool:
         """Whether the twocents that sent this session's events said it supports feature: "advice", "status",
-        "outcomes" or "wait_for_advice" (the coding agent has a tool to wait for advisors still working)."""
+        "outcomes", "wait_for_advice" (the coding agent has a tool to wait for advisors still working) or "reply" (the
+        coding agent can answer one of your findings or notes, which reaches you as a reply event)."""
         with self._lock:
             caps = self._hosts.get(self._route.get(session, ""), {}) if self._http else self._host
         return isinstance(((caps.get("experimental") or {}).get("twocents") or {}).get(feature), dict)

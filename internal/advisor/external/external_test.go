@@ -231,3 +231,27 @@ func TestContextConsent(t *testing.T) {
 		t.Fatalf("with consent: %v", ev)
 	}
 }
+
+// A reply carries the agent's words, so it needs "context" like consult. With consent the advisor gets the reply
+// and can tell that this twocents supports replies.
+func TestReplyNeedsContextAndArrivesWhole(t *testing.T) {
+	var got *advisorsdk.ReplyTo
+	var supports bool
+	adv := advisorsdk.Advisor{Name: "r", Events: []string{advisorsdk.FileChanged, advisorsdk.Reply},
+		Review: func(ctx context.Context, ev advisorsdk.Event) ([]advisorsdk.Advice, error) {
+			got, supports = ev.Reply, advisorsdk.SpeakerFrom(ctx).Supports(ev.Session, "reply")
+			return []advisorsdk.Advice{{Rule: "answer", Text: "noted"}}, nil
+		}}
+	if ev := connect(t, adv, core.AdvisorConfig{}).Events(); len(ev) != 1 {
+		t.Fatalf("without consent, reply should not be subscribed: %v", ev)
+	}
+	reply := core.Event{Type: core.EventReply, Session: "s", Reply: &core.Reply{Finding: "f1", Rule: "layout",
+		Text: "move it", Message: "it stays on purpose"}}
+	if out, _ := connect(t, adv, core.AdvisorConfig{}).Review(context.Background(), reply); out != nil || got != nil {
+		t.Fatal("reply sent without consent")
+	}
+	out, err := connect(t, adv, core.AdvisorConfig{Share: []string{"context"}}).Review(context.Background(), reply)
+	if err != nil || len(out) != 1 || got == nil || got.Finding != "f1" || got.Message != "it stays on purpose" || !supports {
+		t.Fatalf("reply: %+v %v %+v supports=%v", out, err, got, supports)
+	}
+}

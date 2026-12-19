@@ -158,6 +158,12 @@ declining is included only if you share `"context"` with that advisor. An adviso
 advice that was turned down, or to follow up. Anything it says in reply is passed on unasked: with the next
 tool call or turn, never waking the agent.
 
+**The agent can answer an advisor.** Every finding and note shows an id, and the agent's `reply` tool sends a
+message about it to the advisor that raised it, and to no other. The advisor gets a `reply` event, under the session
+the finding belongs to, and what it says back is returned to the agent as the tool result. The agent can explain a
+choice the advisor misread, say it will do something differently, or ask what the advisor means. Replies need
+`"context"` consent, like `consult`, because they carry the agent's words.
+
 ## Auditing your reviewers
 
 Every review is recorded on your machine, so you can see what each reviewer did and whether it helped:
@@ -260,7 +266,7 @@ Advisors only send messages. twocents has no way for an advisor to change a file
 agent decides what to do with it. An external advisor is still a program running as you, so twocents can't stop one from
 writing files by itself. Only install advisors you trust.
 
-`twocents connect claude` also gives the agent four MCP tools:
+`twocents connect claude` also gives the agent five MCP tools:
 
 - **`share_context(summary)`:** tells advisors what it's doing and why. Advisors use this
   to avoid false alarms and to give relevant guidance. When any advisor gets what's shared, twocents asks the agent
@@ -270,6 +276,8 @@ writing files by itself. Only install advisors you trust.
 - **`wait_for_advice()`:** waits for advisors still working on the session, and returns what they found. An advisor can
   ask the agent to use it, for example to hear about existing libraries before it builds its own. It waits at most
   `wait_for_advice_seconds` (120).
+- **`reply(finding, message)`:** answers one advisor about one of its findings or notes, by id. Only that advisor hears
+  it, and its answer comes back as the tool result.
 - **`decline(finding, reason)`:** turns down a finding the agent won't fix, and says why.
 
 Advice is input, not orders. The agent can decline any finding, giving its reason. The only
@@ -302,7 +310,7 @@ packaged advisors at user level, with a lockfile in `~/.twocents/`.
 |---|---|
 | (default) | diffs of the agent's edits |
 | `"prompt"` | the user's requests (`task_started`) and answers (`task_clarified`) |
-| `"context"` | what the agent chooses to share or ask (`context_shared`, `consult`), and its reasons for declining (in `finding_outcome`) |
+| `"context"` | what the agent chooses to share, ask or reply (`context_shared`, `consult`, `reply`), and its reasons for declining (in `finding_outcome`) |
 
 ## Monorepos and non-git workspaces
 
@@ -530,6 +538,6 @@ State lives in `~/.twocents/` (socket, lock, `twocents.log`). Override it with `
 Early and experimental. 0.6.0 is the latest tagged release ([CHANGELOG.md](CHANGELOG.md)). Hook mode (Claude Code; Cursor reads
 the same hooks), macOS and Linux. Includes the MCP advisor protocol (stdio and HTTP),
 advisors that speak unasked and hear what came of their findings, task-start advice, the driving agent's tools
-(`share_context`, `consult`, `wait_for_advice`, `decline`), user-level advisors, the Python and Go SDKs, `pattern-shift`, advisor
+(`share_context`, `consult`, `wait_for_advice`, `reply`, `decline`), user-level advisors, the Python and Go SDKs, `pattern-shift`, advisor
 package management, and the audit.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the design and roadmap.

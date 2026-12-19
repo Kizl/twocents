@@ -34,7 +34,7 @@ func TestToolsAndFailOpen(t *testing.T) {
 	}
 	send(1, "initialize", map[string]any{"protocolVersion": "2025-06-18"})
 	tools := send(2, "tools/list", map[string]any{})["tools"].([]any)
-	if len(tools) != 4 {
+	if len(tools) != 5 {
 		t.Fatalf("tools: %v", tools)
 	}
 	res := send(3, "tools/call", map[string]any{"name": "consult", "arguments": map[string]any{"question": "conventions?"},

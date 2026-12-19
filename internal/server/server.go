@@ -300,8 +300,8 @@ type AgentRequest struct {
 	ProjectDir string `json:"project_dir"`
 	Session    string `json:"session,omitempty"`     // CLAUDE_CODE_SESSION_ID when the harness provides it
 	ToolUseID  string `json:"tool_use_id,omitempty"` // the harness's id for this tool call (Claude Code: _meta "claudecode/toolUseId")
-	Text       string `json:"text"`                  // context, question, or the reason for declining
-	Finding    string `json:"finding,omitempty"`     // decline: the finding's id
+	Text       string `json:"text"`                  // context, question, reply, or the reason for declining
+	Finding    string `json:"finding,omitempty"`     // decline, reply: the finding's id
 }
 
 // AgentResponse is returned to the driving agent as the tool result.
@@ -332,6 +332,8 @@ func (s *Server) agentTool(w http.ResponseWriter, r *http.Request) {
 		resp.Text = s.Engine.Consult(root, req.ProjectDir, session, req.Text)
 	case "decline":
 		resp.Text = s.Engine.Decline(root, session, req.Finding, req.Text)
+	case "reply":
+		resp.Text = s.Engine.Reply(root, req.ProjectDir, session, req.Finding, req.Text)
 	case "wait-for-advice":
 		resp.Text = s.Engine.WaitForAdvice(root, session)
 	default:

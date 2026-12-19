@@ -59,6 +59,10 @@ const (
 	// FindingOutcome: Outcome says what came of a finding you raised (File is its file). Advice you return is
 	// passed on unasked: with the agent's next tool call or turn, never waking it.
 	FindingOutcome = "finding_outcome"
+	// Reply: the driving agent answered one of your findings or notes; Reply says which and what it said. Advice you
+	// return is your answer, given straight back to the agent. Sent only to you, under that finding's session, and
+	// only if the user shares "context" with this advisor. Check Speaker.Supports(session, "reply").
+	Reply = "reply"
 )
 
 // Event is what twocents sends to an advisor.
@@ -73,6 +77,16 @@ type Event struct {
 	Context  string      `json:"context,omitempty"`
 	Question string      `json:"question,omitempty"`
 	Outcome  *Outcome    `json:"outcome,omitempty"` // FindingOutcome only
+	Reply    *ReplyTo    `json:"reply,omitempty"`   // Reply only
+}
+
+// ReplyTo is the driving agent answering one of your findings or notes.
+type ReplyTo struct {
+	Finding  string `json:"finding"` // the id the agent was shown
+	Rule     string `json:"rule"`
+	Text     string `json:"text"`               // what you said
+	Evidence string `json:"evidence,omitempty"` // the line it was about, for an issue
+	Message  string `json:"message"`            // what the agent said back
 }
 
 // Outcome is what came of a finding you raised.
@@ -105,6 +119,31 @@ type Advice struct {
 // Speaker sends what an advisor has to say without being asked, to a session it has had events from.
 type Speaker struct {
 	send func(session string, method string, params any) bool
+	host func(session string) map[string]any // what the twocents that sent session's events supports
+}
+
+// Supports reports whether the twocents that sent session's events said it supports feature: "advice", "status",
+// "outcomes", "wait_for_advice" (the agent can wait for advisors still working) or "reply" (the agent can answer
+// one of your findings, as a Reply event). Over HTTP it is known once that twocents has sent an event for session.
+func (s *Speaker) Supports(session, feature string) bool {
+	if s == nil || s.host == nil {
+		return false
+	}
+	_, ok := s.host(session)[feature].(map[string]any)
+	return ok
+}
+
+// hostFeatures reads what twocents supports from initialize's params: capabilities.experimental.twocents.
+func hostFeatures(params json.RawMessage) map[string]any {
+	var p struct {
+		Capabilities struct {
+			Experimental struct {
+				Twocents map[string]any `json:"twocents"`
+			} `json:"experimental"`
+		} `json:"capabilities"`
+	}
+	json.Unmarshal(params, &p)
+	return p.Capabilities.Experimental.Twocents
 }
 
 // Say sends advice to session. It reports whether it could be sent (over HTTP: whether twocents is listening).
@@ -202,11 +241,13 @@ func (a Advisor) Serve(r io.Reader, w io.Writer) error {
 		defer wmu.Unlock()
 		w.Write(append(b, '\n'))
 	}
+	var hmu sync.Mutex
+	var host map[string]any
 	sp := &Speaker{send: func(_ string, method string, params any) bool {
 		b, _ := json.Marshal(params)
 		send(rpcMsg{Method: method, Params: b})
 		return true
-	}}
+	}, host: func(string) map[string]any { hmu.Lock(); defer hmu.Unlock(); return host }}
 	if a.Start != nil {
 		a.Start(sp)
 	}
@@ -223,6 +264,11 @@ func (a Advisor) Serve(r io.Reader, w io.Writer) error {
 		}
 		if len(m.ID) == 0 {
 			continue // notification (e.g. notifications/initialized)
+		}
+		if m.Method == "initialize" {
+			hmu.Lock()
+			host = hostFeatures(m.Params)
+			hmu.Unlock()
 		}
 		wg.Add(1)
 		go func(m rpcMsg) {
@@ -300,9 +346,14 @@ func (a Advisor) handle(ctx context.Context, m rpcMsg) (any, *rpcError) {
 // stream twocents keeps open, to the twocents that sent that session's events.
 func (a Advisor) HTTPHandler() http.Handler {
 	var mu sync.Mutex
-	streams := map[string]chan []byte{} // by Mcp-Session-Id
-	route := map[string]string{}        // agent session -> the Mcp-Session-Id its events came from
-	sp := &Speaker{send: func(session, method string, params any) bool {
+	streams := map[string]chan []byte{}  // by Mcp-Session-Id
+	route := map[string]string{}         // agent session -> the Mcp-Session-Id its events came from
+	hosts := map[string]map[string]any{} // by Mcp-Session-Id: what that twocents supports
+	sp := &Speaker{host: func(session string) map[string]any {
+		mu.Lock()
+		defer mu.Unlock()
+		return hosts[route[session]]
+	}, send: func(session, method string, params any) bool {
 		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": method, "params": params})
 		mu.Lock()
 		ch := streams[route[session]]
@@ -326,6 +377,7 @@ func (a Advisor) HTTPHandler() http.Handler {
 		case http.MethodDelete:
 			mu.Lock()
 			delete(streams, sid)
+			delete(hosts, sid)
 			mu.Unlock()
 			w.WriteHeader(http.StatusOK)
 			return
@@ -395,7 +447,11 @@ func (a Advisor) HTTPHandler() http.Handler {
 		if m.Method == "initialize" {
 			b := make([]byte, 16)
 			rand.Read(b)
-			w.Header().Set("Mcp-Session-Id", hex.EncodeToString(b))
+			id := hex.EncodeToString(b)
+			mu.Lock()
+			hosts[id] = hostFeatures(m.Params)
+			mu.Unlock()
+			w.Header().Set("Mcp-Session-Id", id)
 		}
 		out := rpcMsg{JSONRPC: "2.0", ID: m.ID}
 		if rerr != nil {
